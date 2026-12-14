@@ -1,0 +1,11 @@
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+.DS_Store
+dist/
+Pathfinder.xcodeproj/
+# 根目录的散图（不参与构建）
+/icon.png
+/Telescope.png
+/thumbup.png

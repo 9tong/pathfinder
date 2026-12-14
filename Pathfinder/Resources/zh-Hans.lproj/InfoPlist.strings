@@ -1,0 +1,6 @@
+"NSDesktopFolderUsageDescription" = "Pathfinder 需要访问“桌面”以浏览其中的文件。";
+"NSDocumentsFolderUsageDescription" = "Pathfinder 需要访问“文稿”以浏览其中的文件。";
+"NSDownloadsFolderUsageDescription" = "Pathfinder 需要访问“下载”以浏览其中的文件。";
+"NSRemovableVolumesUsageDescription" = "Pathfinder 需要访问可移除宗卷以浏览其中的文件。";
+"NSNetworkVolumesUsageDescription" = "Pathfinder 需要访问网络宗卷以浏览其中的文件。";
+"NSFileProviderDomainUsageDescription" = "Pathfinder 需要访问云盘以浏览其中的文件。";

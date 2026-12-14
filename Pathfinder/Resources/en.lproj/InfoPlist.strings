@@ -1,0 +1,6 @@
+"NSDesktopFolderUsageDescription" = "Pathfinder needs access to your Desktop folder to browse its files.";
+"NSDocumentsFolderUsageDescription" = "Pathfinder needs access to your Documents folder to browse its files.";
+"NSDownloadsFolderUsageDescription" = "Pathfinder needs access to your Downloads folder to browse its files.";
+"NSRemovableVolumesUsageDescription" = "Pathfinder needs access to removable volumes to browse their files.";
+"NSNetworkVolumesUsageDescription" = "Pathfinder needs access to network volumes to browse their files.";
+"NSFileProviderDomainUsageDescription" = "Pathfinder needs access to your cloud drives to browse their files.";
