@@ -28,7 +28,7 @@ targets:
         INFOPLIST_KEY_NSRemovableVolumesUsageDescription: "Pathfinder 需要访问可移除宗卷以浏览其中的文件。"
         INFOPLIST_KEY_NSNetworkVolumesUsageDescription: "Pathfinder 需要访问网络宗卷以浏览其中的文件。"
         INFOPLIST_KEY_NSFileProviderDomainUsageDescription: "Pathfinder 需要访问云盘以浏览其中的文件。"
-        MARKETING_VERSION: "1.0.9"
+        MARKETING_VERSION: "1.0.10"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"

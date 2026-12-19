@@ -124,6 +124,10 @@
 "种类" = "Kind";
 "移到废纸篓" = "Move to Trash";
 "移到废纸篓（⌘⌫）" = "Move to Trash (⌘⌫)";
+"立即删除…" = "Delete Immediately…";
+"立即删除…（⌥⌘⌫）" = "Delete Immediately… (⌥⌘⌫)";
+"删除" = "Delete";
+"确定要立即删除“%@”吗？" = "Are you sure you want to delete “%@” immediately?";
 "移动项目到这里" = "Move Items Here";
 "移除下载项" = "Remove Download";
 "稍后" = "Later";

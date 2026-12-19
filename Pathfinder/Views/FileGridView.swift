@@ -32,7 +32,7 @@ struct FileGridView: View {
                 }
                 .padding(padding)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .dragContainer(for: URL.self, itemID: \.self) { ids in ids }
+                .dragContainer(for: URL.self, itemID: \.self) { ids in DragSource.record(ids); return ids }
                 .dragContainerSelection(Array(pane.selection))
             }
             .scrollIndicators(.automatic)

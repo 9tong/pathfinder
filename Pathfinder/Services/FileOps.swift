@@ -29,11 +29,21 @@ enum FileOps {
     }
 
     static func present(_ error: Error) {
-        let alert = NSAlert(error: error)
-        if let window = WorkspaceState.shared.mainWindow {
-            alert.beginSheetModal(for: window)
+        show(NSAlert(error: error))
+    }
+
+    /// 弹出提示：挂在窗口上作为表单（sheet），没有可见窗口时才用全局模态。
+    /// 全局模态的提示框是单独的窗口，不属于全屏窗口所在的桌面；在别的桌面点 Dock 图标时，
+    /// 系统会去找那个提示框，切不回全屏的 Pathfinder。
+    static func show(_ alert: NSAlert, on window: NSWindow? = nil,
+                     completion: (@MainActor (NSApplication.ModalResponse) -> Void)? = nil) {
+        if let window = window ?? WorkspaceState.shared.mainWindow, window.isVisible {
+            alert.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated { completion?(response) }
+            }
         } else {
-            alert.runModal()
+            let response = alert.runModal()
+            completion?(response)
         }
     }
 
@@ -99,8 +109,18 @@ enum FileOps {
     /// 与 Finder 相同的拖放语义：同一宗卷默认移动，跨宗卷默认拷贝；按住 ⌥ 强制拷贝。
     /// 例外：从云盘拖到别处也默认拷贝。它与本机文件同属一个宗卷，移动会把文件从云端（和其他设备上）一并拿走。
     static func drop(_ urls: [URL], into dir: URL, completion: (@MainActor () -> Void)? = nil) {
-        let files = urls.filter(\.isFileURL)
+        // 从本应用拖来的文件可能是 SwiftUI 做的副本：换回原文件，否则“移动”的只是副本
+        let (files, dragCopies) = DragSource.resolve(urls.filter(\.isFileURL))
+        DragSource.discard(dragCopies)
         guard !files.isEmpty else { return }
+        // 别的应用拖来的副本移走后，SwiftUI 的临时文件夹空了，顺手删掉
+        let leftovers = files.filter(DragSource.isDragCopy).map { $0.deletingLastPathComponent() }
+        let completion: @MainActor () -> Void = {
+            for folder in leftovers where (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: folder)
+            }
+            completion?()
+        }
         if KnownPlaces.isTrash(dir) {
             trash(files, completion: completion)
             return
@@ -113,6 +133,10 @@ enum FileOps {
             guard let root = CloudStorage.syncedRoot(of: src) else { return false }
             return root != destCloud
         }
+        #if DEBUG
+        NSLog("PFDROP into=%@ files=%@ dragCopiesResolved=%d option=%d sameVolume=%d leavesCloud=%d",
+              dir.path, files.map(\.path).joined(separator: ","), dragCopies.count, forceCopy, sameVolume, leavesCloud)
+        #endif
         if forceCopy || !sameVolume || leavesCloud {
             copy(files, to: dir, completion: completion)
         } else {
@@ -143,6 +167,35 @@ enum FileOps {
         }, completion: completion)
     }
 
+    /// 立即删除（不经过废纸篓，不能撤销），先确认。确认框里回车是“取消”，免得误按就删掉。
+    static func deleteImmediately(_ urls: [URL], completion: (@MainActor () -> Void)? = nil) {
+        let urls = urls.filter { !KnownPlaces.isProtected($0) }
+        guard let first = urls.first else { return }
+        let alert = NSAlert()
+        if urls.count == 1 {
+            let name = FileManager.default.displayName(atPath: first.path)
+            alert.messageText = String(localized: "确定要立即删除“\(name)”吗？")
+        } else {
+            alert.messageText = String(localized: "确定要立即删除这 \(urls.count) 个项目吗？")
+        }
+        alert.informativeText = String(localized: "此操作不能撤销。")
+        alert.alertStyle = .warning
+        let delete = alert.addButton(withTitle: String(localized: "删除"))
+        let cancel = alert.addButton(withTitle: String(localized: "取消"))
+        delete.hasDestructiveAction = true
+        delete.keyEquivalent = ""
+        cancel.keyEquivalent = "\r"
+        show(alert) { response in
+            #if DEBUG
+            NSLog("PFDELETE response=%ld confirmed=%d event=%@", response.rawValue, response == .alertFirstButtonReturn ? 1 : 0, NSApp.currentEvent?.description ?? "nil")
+            #endif
+            guard response == .alertFirstButtonReturn else { return }
+            perform(nil, { _ in
+                for url in urls { try FileManager.default.removeItem(at: url) }
+            }, completion: completion)
+        }
+    }
+
     static func emptyTrash() {
         let alert = NSAlert()
         alert.messageText = String(localized: "确定要永久抹掉废纸篓中的项目吗？")
@@ -151,14 +204,16 @@ enum FileOps {
         alert.addButton(withTitle: String(localized: "清倒废纸篓"))
         alert.addButton(withTitle: String(localized: "取消"))
         alert.buttons.first?.hasDestructiveAction = true
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let trash = KnownPlaces.trash
-        perform(nil, { _ in
-            let fm = FileManager.default
-            for url in try fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) {
-                try fm.removeItem(at: url)
-            }
-        })
+        show(alert) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            let trash = KnownPlaces.trash
+            perform(nil, { _ in
+                let fm = FileManager.default
+                for url in try fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) {
+                    try fm.removeItem(at: url)
+                }
+            })
+        }
     }
 
     // MARK: 新建 / 重命名
@@ -314,8 +369,13 @@ enum FileOps {
         panel.allowedContentTypes = [.application]
         panel.prompt = String(localized: "打开")
         panel.message = String(localized: "选择用来打开文稿的应用程序")
-        if panel.runModal() == .OK, let app = panel.url {
-            open(urls, with: app)
+        let choose: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK, let app = panel.url { open(urls, with: app) }
+        }
+        if let window = WorkspaceState.shared.mainWindow, window.isVisible {
+            panel.beginSheetModal(for: window, completionHandler: choose)
+        } else {
+            choose(panel.runModal())
         }
     }
 

@@ -185,16 +185,31 @@ enum DebugSnapshot {
         case "transparency": if let v = Double(arg) { SidebarStore.shared.theme.transparency = v }
         case "themeEditor": SidebarStore.shared.isThemeEditorPresented = arg != "off"
         case "trashsel": ws.activePane.trashSelection()
+        case "deletesel": DispatchQueue.main.async { ws.activePane.deleteSelectionImmediately() } // 不经按键，直接走“立即删除…”
         case "paneselectall": ws.activePane.selectAll()
-        case "cmdbackspace": // 真实的 ⌘⌫ 按键事件，经由 InputRouter
+        case "cmdbackspace": // 真实的 ⌘⌫ 按键事件，经由 InputRouter；cmdbackspace=opt / shift 加上 ⌥ / ⇧
             if let window = ws.mainWindow {
+                var mods: NSEvent.ModifierFlags = [.command]
+                if arg.contains("opt") { mods.insert(.option) }
+                if arg.contains("shift") { mods.insert(.shift) }
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
-                    if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+                    if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
                                                 charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51) {
                         NSApp.postEvent(e, atStart: false)
                     }
                 }
+            }
+        case "modalbutton": // modalbutton=标题：打印当前模态窗口或主窗口表单里的文字与按钮，并按下指定按钮（只打印时传空）
+            if let w = NSApp.modalWindow ?? ws.mainWindow?.attachedSheet, let root = w.contentView {
+                func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+                let views = all(root)
+                let texts = views.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
+                let buttons = views.compactMap { $0 as? NSButton }
+                print("MODAL texts=\(texts) buttons=\(buttons.map { "\($0.title)[\($0.keyEquivalent == "\r" ? "return" : $0.keyEquivalent)]" })")
+                buttons.first { $0.title == arg }?.performClick(nil)
+            } else {
+                print("MODAL none")
             }
         case "dup": FileOps.duplicate(ws.activePane.selectedURLs) { ws.activePane.reload() }
         case "renameto":
@@ -234,6 +249,36 @@ enum DebugSnapshot {
             ws.mainWindow?.level = .floating
             ws.mainWindow?.orderFrontRegardless()
         case "activateApp": NSApp.activate(ignoringOtherApps: true); ws.mainWindow?.makeKeyAndOrderFront(nil)
+        case "dragfrom": // dragfrom=x,y：从该点开始拖动（经事件队列），稍后打印拖动剪贴板里的文件路径，再松开
+            let xy = arg.split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { break }
+            let p = CGPoint(x: xy[0], y: xy[1])
+            let before = NSPasteboard(name: .drag).changeCount
+            click(at: p, types: [.leftMouseDown])
+            for i in 1...8 { click(at: CGPoint(x: p.x + CGFloat(i) * 6, y: p.y + CGFloat(i) * 4), types: [.leftMouseDragged]) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let pb = NSPasteboard(name: .drag)
+                print("DRAGPB changed=\(pb.changeCount != before) items=\(pb.pasteboardItems?.count ?? 0)")
+                for item in pb.pasteboardItems ?? [] {
+                    let data = item.data(forType: .fileURL)
+                    print("DRAGPB types=\(item.types.map(\.rawValue)) url=\(item.string(forType: .fileURL) ?? "nil") data=\(data.flatMap { String(data: $0, encoding: .utf8) } ?? "nil")")
+                }
+                let objs = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+                print("DRAGPB readObjects=\(objs.map(\.path))")
+                fflush(stdout)
+                // 留 8 秒，便于从另一个进程读取拖动剪贴板（和真实的接收方一样）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { click(at: CGPoint(x: p.x + 48, y: p.y + 32), types: [.leftMouseUp]) }
+            }
+        case "simdrop": // simdrop=路径1,路径2>目标文件夹：按真实放下的同一条路径处理这些路径（用来模拟 SwiftUI 给出的副本）
+            let parts = arg.split(separator: ">").map(String.init)
+            if parts.count == 2 {
+                _ = ws.activePane.acceptDrop(parts[0].split(separator: ",").map { URL(fileURLWithPath: String($0)) },
+                                             into: URL(fileURLWithPath: parts[1]))
+            }
+        case "droppb": // droppb=目标文件夹：把拖动剪贴板里此刻的文件路径按真实放下的路径处理（dragfrom 之后使用）
+            let urls = NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            print("DROPPB \(urls.map(\.path))")
+            _ = ws.activePane.acceptDrop(urls, into: URL(fileURLWithPath: arg))
         case "click": // click=x,y（窗口内容坐标，左上角为原点，单位 pt）
             let xy = arg.split(separator: ",").compactMap { Double($0) }
             if xy.count == 2 { click(at: CGPoint(x: xy[0], y: xy[1])) }

@@ -18,6 +18,22 @@
 			<string>%lld items</string>
 		</dict>
 	</dict>
+	<key>确定要立即删除这 %lld 个项目吗？</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@items@</string>
+		<key>items</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Are you sure you want to delete %lld item immediately?</string>
+			<key>other</key>
+			<string>Are you sure you want to delete these %lld items immediately?</string>
+		</dict>
+	</dict>
 	<key>%lld 个项目</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

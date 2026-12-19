@@ -64,7 +64,7 @@ struct FileListView: View {
                 ForEach(pane.items) { item in
                     // 拖到文件夹行上的放入由面板的拖放处理完成（按落点所在的行判断）
                     TableRow(item)
-                        .itemProvider { NSItemProvider(object: item.url as NSURL) }
+                        .itemProvider { DragSource.provider(for: item.url) }
                 }
             }
             .contextMenu(forSelectionType: URL.self) { urls in

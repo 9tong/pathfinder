@@ -53,8 +53,11 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         alert.informativeText = String(localized: "菜单、文件种类和日期等文字会在重新启动后统一切换。")
         alert.addButton(withTitle: String(localized: "立即重新启动"))
         alert.addButton(withTitle: String(localized: "稍后"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        relaunch()
+        // 挂在设置窗口上（它是当前的主窗口），不用全局模态
+        FileOps.show(alert, on: NSApp.keyWindow) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            relaunch()
+        }
     }
 
     @MainActor

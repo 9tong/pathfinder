@@ -92,6 +92,10 @@ struct FileContextMenu: View {
             FileOps.trash(urls) { pane.reload() }
         }
         .disabled(onlyProtected)
+        Button("立即删除…", systemImage: "xmark.bin", role: .destructive) {
+            FileOps.deleteImmediately(urls) { pane.reload() }
+        }
+        .disabled(onlyProtected)
     }
 }
 

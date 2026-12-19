@@ -79,7 +79,7 @@ final class InputRouter {
         let ws = WorkspaceState.shared
         guard let window = event.window else { return event }
         if window is QLPreviewPanel { return event }
-        guard window === ws.mainWindow, ws.sheet == nil else { return event }
+        guard window === ws.mainWindow, ws.sheet == nil, NSApp.modalWindow == nil, window.attachedSheet == nil else { return event }
         if isEditingText(in: window) {
             if event.keyCode == 53, ws.activePane.isSearchVisible,
                ws.activePane.renamingURL == nil, !ws.activePane.isEditingPath { // Esc 关闭搜索
@@ -111,6 +111,11 @@ final class InputRouter {
         case 123, 124, 125, 126:
             if tableHasFocus(in: window, pane: pane) { return event }
             return handleArrow(event, pane: pane) ? nil : event
+        case 51 where cmd && shift: // ⇧⌘⌫ 交给菜单“清倒废纸篓…”
+            return event
+        case 51 where cmd && opt: // ⌥⌘⌫ 立即删除
+            pane.deleteSelectionImmediately()
+            return nil
         case 51 where cmd: // ⌘⌫
             pane.trashSelection()
             return nil

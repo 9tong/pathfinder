@@ -96,6 +96,7 @@ struct PathfinderCommands: Commands {
             Button("压缩所选项目") { FileOps.compress(pane.selectedURLs) { pane.reload() } }
             Divider()
             Button("移到废纸篓（⌘⌫）") { pane.trashSelection() }
+            Button("立即删除…（⌥⌘⌫）") { pane.deleteSelectionImmediately() }
             Button("清倒废纸篓…") { FileOps.emptyTrash() }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
         }

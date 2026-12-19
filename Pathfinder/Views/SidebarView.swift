@@ -14,6 +14,8 @@ struct SidebarView: View {
                     .onMove { store.moveFavorites(from: $0, to: $1) }
                     .dropDestination(for: URL.self) { urls, index in
                         // 把文件夹拖进“个人收藏”即可加入
+                        let (urls, copies) = DragSource.resolve(urls)
+                        DragSource.discard(copies)
                         for url in urls.reversed() where isFolder(url) {
                             store.addFavorite(url, at: index)
                         }

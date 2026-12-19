@@ -648,6 +648,12 @@ final class PaneState: Identifiable {
         FileOps.trash(urls) { [weak self] in self?.reload() }
     }
 
+    func deleteSelectionImmediately() {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return }
+        FileOps.deleteImmediately(urls) { [weak self] in self?.reload() }
+    }
+
     func copySelectionToPasteboard() {
         FileOps.copyToPasteboard(selectedURLs)
     }
