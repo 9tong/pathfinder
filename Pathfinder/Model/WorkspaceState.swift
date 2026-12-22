@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import Quartz
 import SwiftUI
 
 /// 整个窗口的状态：布局、四个面板、当前活动面板与全局显示设置。
@@ -47,6 +48,20 @@ final class WorkspaceState {
 
     @ObservationIgnored var paneFrames: [Int: CGRect] = [:]
     @ObservationIgnored weak var mainWindow: NSWindow?
+
+    /// 菜单里的文件命令现在能不能用。“设置”窗口在前、或弹着表单与确认框时不能：
+    /// 用户看着别的窗口，⌘D、⇧⌘N 却改动了后面的文件
+    private(set) var acceptsFileCommands = true
+
+    private func updateAcceptsFileCommands() {
+        let accepts = Self.acceptsFileCommands(key: NSApp.keyWindow, main: mainWindow)
+        if accepts != acceptsFileCommands { acceptsFileCommands = accepts }
+    }
+
+    /// 应用不在前台时（例如从程序坞的菜单操作）没有 keyWindow，以主窗口为准
+    static func acceptsFileCommands(key: NSWindow?, main: NSWindow?) -> Bool {
+        key == nil || key === main || key is QLPreviewPanel
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -127,6 +142,11 @@ final class WorkspaceState {
         hideTitlebarSeparators(in: window)
         // 全屏时工具栏由单独的窗口承载，且会重新应用分栏的分隔线样式，因此进出全屏后需再次处理
         let nc = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { WorkspaceState.shared.updateAcceptsFileCommands() }
+            }
+        }
         nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak window] _ in
             MainActor.assumeIsolated { if let window { FullScreenToolbarFader.shared.start(for: window) } }
         }
@@ -148,6 +168,9 @@ final class WorkspaceState {
         }
         DispatchQueue.main.async { [weak window] in
             if let window { WorkspaceState.shared.hideTitlebarSeparators(in: window) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak window] in
+            if let window { SidebarCard.checkAvailability(in: window) }
         }
     }
 

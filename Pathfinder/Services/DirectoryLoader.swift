@@ -8,7 +8,7 @@ enum LoadError: Error, Equatable {
 
 enum DirectoryLoader {
     /// 在后台线程读取目录内容；条目的元数据并发获取。
-    static func load(_ url: URL) -> Result<[FileItem], LoadError> {
+    static func load(_ url: URL, includesLastOpened: Bool = false) -> Result<[FileItem], LoadError> {
         var urls: [URL]
         // 列目录的接口不接受指向文件夹的符号链接：读它的原身，再把条目换回链接下的路径，这样面包屑和上层文件夹仍沿着链接走
         let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
@@ -24,14 +24,14 @@ enum DirectoryLoader {
         if url.standardizedFileURL.path == KnownPlaces.iCloudDrive.standardizedFileURL.path {
             urls += KnownPlaces.appLibraries()
         }
-        return .success(makeItems(urls))
+        return .success(makeItems(urls, includesLastOpened: includesLastOpened))
     }
 
-    static func makeItems(_ urls: [URL]) -> [FileItem] {
+    static func makeItems(_ urls: [URL], includesLastOpened: Bool = false) -> [FileItem] {
         var results = [FileItem?](repeating: nil, count: urls.count)
         results.withUnsafeMutableBufferPointer { buffer in
             DispatchQueue.concurrentPerform(iterations: urls.count) { i in
-                buffer[i] = FileItem(url: urls[i])
+                buffer[i] = FileItem(url: urls[i], includeLastOpened: includesLastOpened)
             }
         }
         return results.compactMap { $0 }

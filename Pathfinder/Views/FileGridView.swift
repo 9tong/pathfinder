@@ -6,6 +6,9 @@ struct FileGridView: View {
     let isActive: Bool
 
     @State private var width: CGFloat = 600
+    /// 头部与底部之间看得见的高度：内容不足一屏时，空白处也要铺满
+    @State private var visibleHeight: CGFloat = 0
+    @State private var band = RubberBand()
     @FocusState private var focused: Bool
 
     private let padding: CGFloat = 14
@@ -31,23 +34,22 @@ struct FileGridView: View {
                     }
                 }
                 .padding(padding)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: visibleHeight, alignment: .topLeading)
+                // 放在滚动内容里面：放在 ScrollView 背后的话，点击会被滚动视图接走
+                .background { BlankArea(pane: pane, band: band).contextMenu { BackgroundContextMenu(pane: pane) } }
                 .dragContainer(for: URL.self, itemID: \.self) { ids in DragSource.record(ids); return ids }
                 .dragContainerSelection(Array(pane.selection))
             }
             .scrollIndicators(.automatic)
-            .background {
-                // 点空白处取消选择；右键空白处显示文件夹菜单
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { pane.clearSelection() }
-                    .contextMenu { BackgroundContextMenu(pane: pane) }
-            }
+            .overlay { RubberBandOverlay(band: band) }
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
                 width = newWidth
+            }
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom) } action: { height in
+                visibleHeight = height
             }
             .onChange(of: columnCount, initial: true) { _, count in pane.gridColumns = count }
             .onChange(of: pane.scrollTarget) { _, target in
@@ -80,6 +82,26 @@ struct FileGridView: View {
         .modifier(FolderDropHighlight(item: item, pane: pane))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pane.cellFrames[item.url] = $0 }
         .onDisappear { pane.cellFrames[item.url] = nil }
+    }
+}
+
+/// 框选时的半透明选框。单独的视图：选框变化时不必重算整个网格。
+private struct RubberBandOverlay: View {
+    let band: RubberBand
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let rect = band.rect {
+                let origin = geometry.frame(in: .global).origin
+                Rectangle()
+                    .fill(Color.accentColor.opacity(0.14))
+                    .overlay { Rectangle().strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1) }
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX - origin.x, y: rect.minY - origin.y)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
     }
 }
 

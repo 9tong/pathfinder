@@ -4,7 +4,14 @@
 
 ## 下载
 
-在 [Releases](https://github.com/9tong/pathfinder/releases) 下载最新的 `Pathfinder-<版本>.dmg`，打开后把 Pathfinder 拖进“应用程序”。需要 macOS 26 或更新版本。应用为临时签名、未经公证：首次打开时需要右键点按应用选择“打开”，或在“系统设置 › 隐私与安全性”中点按“仍要打开”。
+在 [Releases](https://github.com/9tong/pathfinder/releases) 下载最新的 `Pathfinder-<版本>.dmg`，打开后把 Pathfinder 拖进“应用程序”。需要 macOS 26 或更新版本。
+
+应用为临时签名、未经公证，首次打开会被 macOS 拦下：
+
+1. 打开一次 Pathfinder，在提示框里点“完成”（不要移到废纸篓）。
+2. 前往“系统设置 › 隐私与安全性”，在页面下方找到 Pathfinder，点按“仍要打开”。
+
+只需要做一次。从 macOS 15 起，右键点按再选“打开”已经不能绕过这一步。
 
 ## 构建与运行
 
@@ -24,7 +31,22 @@ open build/Build/Products/Debug/Pathfinder.app
 ./scripts/make_dmg.sh
 ```
 
-生成 `dist/Pathfinder-<版本>.dmg`（应用 + “应用程序”快捷方式，拖入即可安装）。应用为临时签名、未经公证：在其他 Mac 上首次打开时，需要右键点按应用选择“打开”，或在“系统设置 › 隐私与安全性”中点按“仍要打开”。
+生成 `dist/Pathfinder-<版本>.dmg`（应用 + “应用程序”快捷方式，拖入即可安装）。默认为临时签名、未经公证，在其他 Mac 上首次打开的方法见“下载”。
+
+有 Apple 开发者账号时可以正式签名并公证，别人下载后就能直接打开：
+
+```bash
+xcrun notarytool store-credentials pathfinder   # 只需一次
+SIGN_IDENTITY="Developer ID Application: 名字 (TEAMID)" NOTARY_PROFILE=pathfinder ./scripts/make_dmg.sh
+```
+
+### 测试
+
+```bash
+./scripts/test.sh
+```
+
+单元测试直接编译应用的源文件，不启动应用。
 
 ### 应用图标
 
@@ -50,9 +72,11 @@ open build/Build/Products/Debug/Pathfinder.app
 - **显示方式**：平铺、列表、缩略图（Quick Look 缩略图，可用滑块缩放）。
 - **排序**：列表中点击表头升/降序；也可按名称、种类、日期（修改与添加日期取较新者）、创建日期、上次打开日期、大小排序，可选文件夹置顶。右键表头可显示更多列。
 - **搜索**：当前文件夹即时过滤，或切换为包含子文件夹的 Spotlight 搜索。
-- **右键菜单**：打开、打开方式、在其他面板中打开、快速查看、显示简介（在当前窗口弹出）、重命名、压缩/解压缩、复制副本、拷贝、拷贝路径、共享、加入个人收藏、在终端中打开、在 Finder 中显示、iCloud 下载/移除下载、移到废纸篓。
+- **右键菜单**：打开、打开方式、在其他面板中打开、快速查看、显示简介（在当前窗口弹出）、重命名、压缩/解压缩、复制副本、拷贝、拷贝路径、共享、加入个人收藏、在终端中打开、在 Finder 中显示、iCloud 下载/移除下载、移到废纸篓、立即删除。
 - **实时刷新**：文件夹内新增、删除、改名，文件内容被修改，以及子文件夹里的变化，都会自动反映出来。
-- **拖放**：可多选一起拖；面板之间、到文件夹（各种显示方式下都可以）、到路径栏、到侧边栏均可拖放（同宗卷移动、跨宗卷拷贝，按住 ⌥ 强制拷贝），也可与 Finder 互相拖放。
+- **拖放**：可多选一起拖；面板之间、到文件夹（各种显示方式下都可以）、到路径栏、到侧边栏均可拖放（同宗卷移动、跨宗卷拷贝，按住 ⌥ 强制拷贝），也可与 Finder 互相拖放，或从“照片”、网页等处拖入图片。
+- **文件操作**：较久的操作在窗口右下角显示进度，可随时停止；目标位置有同名项目时可选保留两者、替换（原有的移到废纸篓）或跳过；某一项失败不影响其余各项，最后一并说明；操作进行中退出会先询问。
+- **框选**：平铺与缩略图视图中，从空白处按住拖动可框选，按住 ⌘ 或 ⇧ 在原有选择上增减。
 - 按**空格**预览（Quick Look），目录变化实时刷新。
 - **外观**：设置中可选“跟随系统 / 浅色 / 深色”，立即生效；Dock 中的应用图标也随之切换浅色或深色版本。
 - **语言**：设置中可选“跟随系统 / 简体中文 / English”，重新启动后生效。菜单栏、文件种类、Finder 文件夹名称、日期格式也会一起切换，界面语言保持统一。
@@ -74,6 +98,8 @@ open build/Build/Products/Debug/Pathfinder.app
 | 剪切后粘贴（移动） | ⌘X，再 ⌘V |
 | 复制副本 / 显示简介 | ⌘D / ⌘I |
 | 移到废纸篓 | ⌘⌫ |
+| 立即删除（不经过废纸篓，会先确认） | ⌥⌘⌫ |
+| 清倒废纸篓 | ⇧⌘⌫ |
 | 撤销 / 重做文件操作 | ⌘Z / ⇧⌘Z |
 | 搜索 / 前往文件夹 | ⌘F / ⇧⌘G |
 | 显示隐藏文件 | ⇧⌘. |
@@ -89,7 +115,9 @@ open build/Build/Products/Debug/Pathfinder.app
 ```
 Pathfinder/
   App/        入口、菜单命令、调试截图工具
-  Model/      FileItem、PaneState（单面板状态）、WorkspaceState（布局与活动面板）、SidebarStore
-  Services/   目录加载与监听、Spotlight、缩略图缓存、文件操作、Quick Look、键盘鼠标路由
+  Core/       不涉及界面、可单独测试的部分：文件操作引擎（FileEngine）、进度与取消、排序筛选、前进后退
+  Model/      FileItem、PaneState（单面板状态，按职责分为几个扩展）、WorkspaceState（布局与活动面板）、SidebarStore
+  Services/   目录加载与监听、Spotlight、缩略图缓存、文件操作的界面一侧（FileOps）与撤销、Quick Look、键盘鼠标路由
   Views/      主窗口、侧边栏、面板网格、面板头部、列表/网格视图、右键菜单、简介窗口、表单
+Tests/        单元测试
 ```

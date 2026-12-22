@@ -1,35 +1,57 @@
 import AppKit
 
-/// 文件操作：拷贝、移动、废纸篓、压缩等。耗时操作在后台执行，出错时弹出提示。
+/// 文件操作的界面一侧：询问、进度、撤销与出错提示。真正动文件的代码在 FileEngine，在后台执行。
 @MainActor
 enum FileOps {
     // MARK: 执行与错误
 
-    /// 在后台执行文件操作。给出 actionName 时，操作中记录下的变化（即使中途出错）会登记为可撤销。
-    static func perform(_ actionName: String? = nil,
-                        _ work: @escaping @Sendable (FileChangeRecorder) throws -> Void,
-                        completion: (@MainActor () -> Void)? = nil,
-                        result: (@MainActor (FileChange) -> Void)? = nil) {
-        let recorder = FileChangeRecorder()
-        Task.detached(priority: .userInitiated) {
-            let failure: Error?
-            do {
-                try work(recorder)
-                failure = nil
-            } catch {
-                failure = error
-            }
-            await MainActor.run {
-                if let actionName { FileUndo.shared.record(recorder.result, actionName: actionName) }
-                if let failure { present(failure) }
-                completion?()
-                result?(recorder.result)
-            }
+    typealias Completion = @MainActor () -> Void
+
+    /// 在后台执行一批文件操作：较久的会显示进度并可取消，做完登记撤销（即使中途出错或取消，已完成的部分仍可撤销），
+    /// 没做成的项目一起列出来。actionName 为 nil 时不登记撤销。
+    private static func run(_ title: String, actionName: String?, count: Int, completion: Completion? = nil,
+                            result: (@MainActor (FileChange) -> Void)? = nil,
+                            _ work: @escaping @Sendable (OperationControl) -> BatchOutcome) {
+        Task {
+            let outcome = await FileOperationCenter.shared.run(title, work)
+            if let actionName { FileUndo.shared.record(outcome.change, actionName: actionName) }
+            present(outcome.failures, of: count)
+            completion?()
+            result?(outcome.change)
         }
     }
 
     static func present(_ error: Error) {
         show(NSAlert(error: error))
+    }
+
+    /// 说明一批操作里哪些没做成、为什么。
+    static func present(_ failures: [ItemFailure], of count: Int) {
+        guard let first = failures.first else { return }
+        if count <= 1 { return present(first.error) }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "\(count) 个项目中有 \(failures.count) 个没有完成")
+        var lines = failures.prefix(5).map { "• \($0.url.lastPathComponent)：\($0.error.localizedDescription)" }
+        if failures.count > 5 { lines.append(String(localized: "…以及另外 \(failures.count - 5) 个")) }
+        alert.informativeText = lines.joined(separator: "\n")
+        show(alert)
+    }
+
+    static func presentInvalidName(_ name: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "不能使用名称“\(name)”")
+        alert.informativeText = String(localized: "名称中不能包含“/”或“:”。")
+        show(alert)
+    }
+
+    static func presentUnreadableDrop(_ count: Int) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "有 \(count) 个拖来的项目无法读取")
+        alert.informativeText = String(localized: "可以先在原来的应用里导出，再放到这里。")
+        show(alert)
     }
 
     /// 弹出提示：挂在窗口上作为表单（sheet），没有可见窗口时才用全局模态。
@@ -47,75 +69,85 @@ enum FileOps {
         }
     }
 
-    // MARK: 命名
-
-    nonisolated static func uniqueDestination(for name: String, in dir: URL, asCopy: Bool = false) -> URL {
-        let fm = FileManager.default
-        let first = dir.appendingPathComponent(name)
-        if !asCopy && !fm.fileExists(atPath: first.path) { return first }
-        let ns = name as NSString
-        let ext = ns.pathExtension
-        let base = ns.deletingPathExtension
-        var i = 1
-        while true {
-            let candidate: String
-            if asCopy {
-                candidate = i == 1 ? String(localized: "\(base) 副本") : String(localized: "\(base) 副本 \(i)")
-            } else {
-                candidate = "\(base) \(i + 1)"
-            }
-            let url = dir.appendingPathComponent(ext.isEmpty ? candidate : "\(candidate).\(ext)")
-            if !fm.fileExists(atPath: url.path) { return url }
-            i += 1
-        }
-    }
-
     // MARK: 拷贝 / 移动
 
     static func copy(_ urls: [URL], to dir: URL, actionName: String = String(localized: "拷贝"),
-                     completion: (@MainActor () -> Void)? = nil, result: (@MainActor (FileChange) -> Void)? = nil) {
-        perform(actionName, { recorder in
-            for src in urls {
-                let sameFolder = src.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL
-                let dest = uniqueDestination(for: src.lastPathComponent, in: dir, asCopy: sameFolder)
-                try FileManager.default.copyItem(at: src, to: dest)
-                recorder.created(dest)
-            }
-        }, completion: completion, result: result)
+                     completion: Completion? = nil, result: (@MainActor (FileChange) -> Void)? = nil) {
+        transfer(.copy, urls, to: dir, actionName: actionName, completion: completion, result: result)
     }
 
-    static func move(_ urls: [URL], to dir: URL, completion: (@MainActor () -> Void)? = nil,
+    static func move(_ urls: [URL], to dir: URL, completion: Completion? = nil,
                      result: (@MainActor (FileChange) -> Void)? = nil) {
-        let target = dir.resolvingSymlinksInPath().path
-        let sources = urls.filter { src in
-            // 同一个文件夹可能经由符号链接有两条路径，要按原身比较；src 自己若是链接则不解析，移动的是链接本身
-            let s = src.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(src.lastPathComponent)
-            // 跳过原地移动与“把文件夹移进自身”
-            return s.deletingLastPathComponent().path != target
-                && s.path != target
-                && !target.hasPrefix(s.path + "/")
-                && !KnownPlaces.isProtected(s)
-        }
-        guard !sources.isEmpty else { return }
-        perform(String(localized: "移动"), { recorder in
-            for src in sources {
-                let dest = uniqueDestination(for: src.lastPathComponent, in: dir)
-                try FileManager.default.moveItem(at: src, to: dest)
-                recorder.moved(src, to: dest)
+        let sources = urls.filter { !KnownPlaces.isProtected($0) }
+        transfer(.move, sources, to: dir, actionName: String(localized: "移动"), completion: completion, result: result)
+    }
+
+    /// 放入刚生成的临时文件（如从“照片”拖来的图片）：撤销时移到废纸篓。
+    static func importFiles(_ urls: [URL], to dir: URL, completion: Completion? = nil) {
+        transfer(.importing, urls, to: dir, actionName: String(localized: "拷贝"), completion: completion)
+    }
+
+    /// 目标文件夹里有同名项目时先问怎么办，再开始。
+    private static func transfer(_ kind: FileEngine.TransferKind, _ urls: [URL], to dir: URL, actionName: String,
+                                 completion: Completion?, result: (@MainActor (FileChange) -> Void)? = nil) {
+        guard !urls.isEmpty else { return }
+        Task {
+            let conflicts = await Task.detached(priority: .userInitiated) { FileEngine.conflicts(urls, in: dir) }.value
+            guard let policy = await askAboutConflicts(conflicts, total: urls.count, in: dir) else {
+                completion?()
+                return
             }
-        }, completion: completion, result: result)
+            let title = kind == .move
+                ? String(localized: "正在移动到“\(Location.folder(dir).title)”")
+                : String(localized: "正在拷贝到“\(Location.folder(dir).title)”")
+            run(title, actionName: actionName, count: urls.count, completion: completion, result: result) { control in
+                FileEngine.transfer(kind, urls, to: dir, policy: policy, control: control)
+            }
+        }
+    }
+
+    /// 返回 nil 表示取消整个操作。
+    private static func askAboutConflicts(_ conflicts: [URL], total: Int, in dir: URL) async -> FileEngine.ConflictPolicy? {
+        guard let first = conflicts.first else { return .keepBoth }
+        let folder = Location.folder(dir).title
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = conflicts.count == 1
+            ? String(localized: "“\(folder)”中已有名为“\(first.lastPathComponent)”的项目")
+            : String(localized: "“\(folder)”中已有 \(conflicts.count) 个同名项目")
+        alert.informativeText = String(localized: "“保留两者”会给新来的项目换个名字；“替换”会把原有的项目移到废纸篓，可以撤销。")
+        alert.addButton(withTitle: String(localized: "保留两者")).keyEquivalent = "\r"
+        let replace = alert.addButton(withTitle: String(localized: "替换"))
+        replace.hasDestructiveAction = true
+        // 只有这一个项目时，跳过就等于取消
+        if total > 1 { alert.addButton(withTitle: String(localized: "跳过")) }
+        let cancel = alert.addButton(withTitle: String(localized: "取消"))
+        cancel.keyEquivalent = "\u{1b}"
+        let response = await withCheckedContinuation { continuation in
+            show(alert) { continuation.resume(returning: $0) }
+        }
+        switch response {
+        case .alertFirstButtonReturn: return .keepBoth
+        case .alertSecondButtonReturn: return .replace
+        case .alertThirdButtonReturn where total > 1: return .skip
+        default: return nil
+        }
     }
 
     /// 与 Finder 相同的拖放语义：同一宗卷默认移动，跨宗卷默认拷贝；按住 ⌥ 强制拷贝。
     /// 例外：从云盘拖到别处也默认拷贝。它与本机文件同属一个宗卷，移动会把文件从云端（和其他设备上）一并拿走。
-    static func drop(_ urls: [URL], into dir: URL, completion: (@MainActor () -> Void)? = nil) {
+    /// - Parameters:
+    ///   - forceCopy: 松开鼠标那一刻是否按着 ⌥。读取拖来的内容需要时间，调用方要在读取之前就记下来。
+    ///   - dragged: 松开鼠标那一刻，正从本应用拖出的文件。
+    static func drop(_ urls: [URL], into dir: URL, forceCopy: Bool = NSEvent.modifierFlags.contains(.option),
+                     dragged: [URL]? = nil, completion: Completion? = nil) {
         // 从本应用拖来的文件可能是 SwiftUI 做的副本：换回原文件，否则“移动”的只是副本
-        let (files, dragCopies) = DragSource.resolve(urls.filter(\.isFileURL))
-        DragSource.discard(dragCopies)
+        let (files, dragCopies) = DragCopies.resolve(urls.filter(\.isFileURL), originals: dragged ?? DragSource.current)
+        DragCopies.discard(dragCopies)
         guard !files.isEmpty else { return }
         // 别的应用拖来的副本移走后，SwiftUI 的临时文件夹空了，顺手删掉
-        let leftovers = files.filter(DragSource.isDragCopy).map { $0.deletingLastPathComponent() }
-        let completion: @MainActor () -> Void = {
+        let leftovers = files.filter(DragCopies.isDragCopy).map { $0.deletingLastPathComponent() }
+        let completion: Completion = {
             for folder in leftovers where (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                 try? FileManager.default.removeItem(at: folder)
             }
@@ -125,9 +157,7 @@ enum FileOps {
             trash(files, completion: completion)
             return
         }
-        let forceCopy = NSEvent.modifierFlags.contains(.option)
-        let destVolume = volumeID(of: dir)
-        let sameVolume = files.allSatisfy { volumeID(of: $0) == destVolume }
+        let sameVolume = files.allSatisfy { FileEngine.isSameVolume($0, dir) }
         let destCloud = CloudStorage.syncedRoot(of: dir)
         let leavesCloud = files.contains { src in
             guard let root = CloudStorage.syncedRoot(of: src) else { return false }
@@ -144,31 +174,32 @@ enum FileOps {
         }
     }
 
-    private static func volumeID(of url: URL) -> String? {
-        guard let v = try? url.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier else { return nil }
-        return String(describing: v)
-    }
-
-    static func duplicate(_ urls: [URL], completion: (@MainActor () -> Void)? = nil) {
-        let urls = urls.filter { !KnownPlaces.isProtected($0) }
-        guard let dir = urls.first?.deletingLastPathComponent() else { return }
-        copy(urls, to: dir, actionName: String(localized: "复制副本"), completion: completion)
-    }
-
-    static func trash(_ urls: [URL], completion: (@MainActor () -> Void)? = nil) {
+    static func duplicate(_ urls: [URL], completion: Completion? = nil) {
         let urls = urls.filter { !KnownPlaces.isProtected($0) }
         guard !urls.isEmpty else { return }
-        perform(String(localized: "移到废纸篓"), { recorder in
-            for url in urls {
-                var trashed: NSURL?
-                try FileManager.default.trashItem(at: url, resultingItemURL: &trashed)
-                if let trashed { recorder.moved(url, to: trashed as URL) }
+        let name = String(localized: "复制副本")
+        run(name, actionName: name, count: urls.count, completion: completion) { control in
+            // 搜索结果里的项目可能来自不同文件夹：各自在原处复制
+            let folders = Dictionary(grouping: urls) { $0.deletingLastPathComponent() }
+            var outcome = BatchOutcome()
+            for (folder, items) in folders where !control.isCancelled {
+                let part = FileEngine.transfer(.copy, items, to: folder, control: control)
+                outcome.change.steps += part.change.steps
+                outcome.failures += part.failures
             }
-        }, completion: completion)
+            return outcome
+        }
+    }
+
+    static func trash(_ urls: [URL], completion: Completion? = nil) {
+        let urls = urls.filter { !KnownPlaces.isProtected($0) }
+        guard !urls.isEmpty else { return }
+        let name = String(localized: "移到废纸篓")
+        run(name, actionName: name, count: urls.count, completion: completion) { FileEngine.trash(urls, control: $0) }
     }
 
     /// 立即删除（不经过废纸篓，不能撤销），先确认。确认框里回车是“取消”，免得误按就删掉。
-    static func deleteImmediately(_ urls: [URL], completion: (@MainActor () -> Void)? = nil) {
+    static func deleteImmediately(_ urls: [URL], completion: Completion? = nil) {
         let urls = urls.filter { !KnownPlaces.isProtected($0) }
         guard let first = urls.first else { return }
         let alert = NSAlert()
@@ -186,13 +217,10 @@ enum FileOps {
         delete.keyEquivalent = ""
         cancel.keyEquivalent = "\r"
         show(alert) { response in
-            #if DEBUG
-            NSLog("PFDELETE response=%ld confirmed=%d event=%@", response.rawValue, response == .alertFirstButtonReturn ? 1 : 0, NSApp.currentEvent?.description ?? "nil")
-            #endif
             guard response == .alertFirstButtonReturn else { return }
-            perform(nil, { _ in
-                for url in urls { try FileManager.default.removeItem(at: url) }
-            }, completion: completion)
+            run(String(localized: "正在删除"), actionName: nil, count: urls.count, completion: completion) {
+                FileEngine.delete(urls, control: $0)
+            }
         }
     }
 
@@ -207,21 +235,21 @@ enum FileOps {
         show(alert) { response in
             guard response == .alertFirstButtonReturn else { return }
             let trash = KnownPlaces.trash
-            perform(nil, { _ in
-                let fm = FileManager.default
-                for url in try fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) {
-                    try fm.removeItem(at: url)
-                }
-            })
+            do {
+                let items = try FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)
+                run(String(localized: "正在清倒废纸篓"), actionName: nil, count: items.count) { FileEngine.delete(items, control: $0) }
+            } catch {
+                present(error)
+            }
         }
     }
 
     // MARK: 新建 / 重命名
 
     static func createFolder(in dir: URL) throws -> URL {
-        let url = uniqueDestination(for: String(localized: "未命名文件夹"), in: dir)
+        let url = FileEngine.uniqueDestination(for: String(localized: "未命名文件夹"), in: dir)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        FileUndo.shared.record(FileChange(created: [url]), actionName: String(localized: "新建文件夹"))
+        FileUndo.shared.record(FileChange(steps: [.created(url)]), actionName: String(localized: "新建文件夹"))
         return url
     }
 
@@ -231,71 +259,22 @@ enum FileOps {
         if dest.lastPathComponent == url.lastPathComponent { return url }
         // 仅大小写不同的重命名在不区分大小写的卷上也能工作
         try FileManager.default.moveItem(at: url, to: dest)
-        FileUndo.shared.record(FileChange(moves: [.init(from: url, to: dest)]), actionName: String(localized: "重命名"))
+        FileUndo.shared.record(FileChange(steps: [.moved(from: url, to: dest)]), actionName: String(localized: "重命名"))
         return dest
     }
 
     // MARK: 压缩
 
-    static func compress(_ urls: [URL], completion: (@MainActor () -> Void)? = nil) {
-        guard let first = urls.first else { return }
-        let parent = first.deletingLastPathComponent()
-        let sameParent = urls.allSatisfy { $0.deletingLastPathComponent() == parent }
-        if urls.count == 1 || !sameParent {
-            perform(String(localized: "压缩"), { recorder in
-                for src in urls {
-                    let dir = src.deletingLastPathComponent()
-                    let dest = uniqueDestination(for: src.lastPathComponent + ".zip", in: dir)
-                    try runTool("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", src.path, dest.path])
-                    recorder.created(dest)
-                }
-            }, completion: completion)
-        } else {
-            perform(String(localized: "压缩"), { recorder in
-                let dest = uniqueDestination(for: String(localized: "归档.zip"), in: parent)
-                try runTool("/usr/bin/zip", ["-r", "-y", "-q", dest.path] + urls.map(\.lastPathComponent), cwd: parent)
-                recorder.created(dest)
-            }, completion: completion)
+    static func compress(_ urls: [URL], completion: Completion? = nil) {
+        guard !urls.isEmpty else { return }
+        run(String(localized: "正在压缩"), actionName: String(localized: "压缩"), count: urls.count, completion: completion) {
+            FileEngine.compress(urls, control: $0)
         }
     }
 
-    static func decompress(_ url: URL, completion: (@MainActor () -> Void)? = nil) {
-        perform(String(localized: "解压缩"), { recorder in
-            let fm = FileManager.default
-            let parent = url.deletingLastPathComponent()
-            let temp = parent.appendingPathComponent(".pathfinder-unzip-\(UUID().uuidString)")
-            try runTool("/usr/bin/ditto", ["-x", "-k", url.path, temp.path])
-            let contents = try fm.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)
-                .filter { $0.lastPathComponent != "__MACOSX" }
-            if contents.count == 1, let only = contents.first {
-                let dest = uniqueDestination(for: only.lastPathComponent, in: parent)
-                try fm.moveItem(at: only, to: dest)
-                recorder.created(dest)
-                try fm.removeItem(at: temp)
-            } else {
-                let dest = uniqueDestination(for: url.deletingPathExtension().lastPathComponent, in: parent)
-                try fm.moveItem(at: temp, to: dest)
-                recorder.created(dest)
-            }
-        }, completion: completion)
-    }
-
-    nonisolated static func runTool(_ path: String, _ args: [String], cwd: URL? = nil) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        if let cwd { process.currentDirectoryURL = cwd }
-        let errPipe = Pipe()
-        process.standardError = errPipe
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-            let message = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw NSError(domain: "Pathfinder", code: Int(process.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: message?.isEmpty == false ? message! : String(localized: "操作失败（\(Int(process.terminationStatus))）"),
-            ])
+    static func decompress(_ url: URL, completion: Completion? = nil) {
+        run(String(localized: "正在解压缩"), actionName: String(localized: "解压缩"), count: 1, completion: completion) {
+            FileEngine.decompress(url, control: $0)
         }
     }
 
@@ -329,8 +308,16 @@ enum FileOps {
     /// 剪贴板里是不是 ⌘X 剪切下来、还没粘贴过的文件。
     static var pasteboardIsCut: Bool { cutChangeCount == pasteboard.changeCount }
 
-    /// 剪切的文件粘贴（移动）一次之后就不再是剪切状态，与 Windows 和多数文件管理器一致。
-    static func clearCut() { cutChangeCount = nil }
+    /// 取走剪切标记：剪切的文件粘贴（移动）一次之后就不再是剪切状态，与 Windows 和多数文件管理器一致。
+    /// 剪贴板里不是剪切的文件时返回 nil。
+    static func takeCut() -> Int? {
+        guard pasteboardIsCut else { return nil }
+        defer { cutChangeCount = nil }
+        return cutChangeCount
+    }
+
+    /// 移动没有成功时把标记放回去（期间剪贴板换了内容的话，标记自然无效）。
+    static func restoreCut(_ mark: Int) { cutChangeCount = mark }
 
     static func copyPaths(_ urls: [URL]) {
         let pb = pasteboard
@@ -410,69 +397,5 @@ enum FileOps {
             }
             await MainActor.run { completion?() }
         }
-    }
-}
-
-/// “共享”菜单中的共享方式。
-@MainActor
-enum ShareCatalog {
-    /// 共享进行期间（如隔空投送的面板）要留住服务对象：菜单关闭后就没有别的地方引用它了
-    private static var active: NSSharingService?
-
-    /// 这个接口已标记为弃用，但系统给的替代品（standardShareMenuItem）只有一个点开再弹窗的菜单项，列不出各个方式
-    static func services(for urls: [URL]) -> [NSSharingService] {
-        NSSharingService.sharingServices(forItems: urls)
-    }
-
-    static func icon(of service: NSSharingService) -> NSImage {
-        // 拷贝一份再改尺寸，服务的图标是系统共用的
-        let icon = service.image.copy() as? NSImage ?? service.image
-        icon.size = NSSize(width: 16, height: 16)
-        return icon
-    }
-
-    static func perform(_ service: NSSharingService, with urls: [URL]) {
-        active = service
-        service.perform(withItems: urls)
-    }
-}
-
-/// “打开方式”菜单中的应用列表。
-@MainActor
-enum AppCatalog {
-    struct App: Identifiable {
-        let url: URL
-        let name: String
-        let icon: NSImage
-        let isDefault: Bool
-        var id: URL { url }
-    }
-
-    private static var cache: [String: [App]] = [:]
-
-    static func applications(for url: URL) -> [App] {
-        let key = url.pathExtension.isEmpty ? url.path : url.pathExtension.lowercased()
-        if let cached = cache[key] { return cached }
-        let ws = NSWorkspace.shared
-        let defaultApp = ws.urlForApplication(toOpen: url)
-        var seen = Set<String>()
-        var apps: [App] = []
-        for appURL in ws.urlsForApplications(toOpen: url) {
-            let bundleID = Bundle(url: appURL)?.bundleIdentifier ?? appURL.path
-            guard seen.insert(bundleID).inserted else { continue }
-            let icon = ws.icon(forFile: appURL.path)
-            icon.size = NSSize(width: 16, height: 16)
-            apps.append(App(url: appURL,
-                            name: FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: ""),
-                            icon: icon,
-                            isDefault: appURL == defaultApp))
-        }
-        apps.sort { a, b in
-            if a.isDefault != b.isDefault { return a.isDefault }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
-        let result = Array(apps.prefix(24))
-        cache[key] = result
-        return result
     }
 }

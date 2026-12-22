@@ -6,6 +6,8 @@ struct FileListView: View {
     let isActive: Bool
 
     @State private var columns = TableColumnCustomization<FileItem>()
+    /// 进入“最近使用”之前“上次打开日期”列的显示状态，离开时恢复
+    @State private var lastOpenedBeforeRecents: Visibility?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -92,6 +94,10 @@ struct FileListView: View {
             }
             .onChange(of: pane.location) { showsLocationColumnIfNeeded() }
             .onChange(of: pane.isRecursiveSearch) { showsLocationColumnIfNeeded() }
+            .onChange(of: columns[visibility: "lastOpened"], initial: true) { _, visibility in
+                pane.setShowsLastOpenedColumn(visibility == .visible)
+            }
+            .onDisappear { pane.setShowsLastOpenedColumn(false) }
         }
     }
 
@@ -99,7 +105,13 @@ struct FileListView: View {
     private func showsLocationColumnIfNeeded() {
         let needs = pane.location == .recents || pane.isRecursiveSearch
         columns[visibility: "location"] = needs ? .visible : .hidden
-        if pane.location == .recents { columns[visibility: "lastOpened"] = .visible }
+        if pane.location == .recents {
+            if lastOpenedBeforeRecents == nil { lastOpenedBeforeRecents = columns[visibility: "lastOpened"] }
+            columns[visibility: "lastOpened"] = .visible
+        } else if let saved = lastOpenedBeforeRecents {
+            columns[visibility: "lastOpened"] = saved
+            lastOpenedBeforeRecents = nil
+        }
     }
 }
 

@@ -39,6 +39,12 @@ enum Location: Hashable, Codable, Sendable {
         }
     }
 
+    /// 个人收藏里保存的位置，现在不一定访问得到
+    init(favorite s: String) {
+        self = s == "recents:" ? .recents : .folder(URL(fileURLWithPath: s, isDirectory: true))
+    }
+
+    /// 位置已不存在时返回 nil
     init?(storageValue s: String) {
         if s == "recents:" { self = .recents; return }
         var isDir: ObjCBool = false

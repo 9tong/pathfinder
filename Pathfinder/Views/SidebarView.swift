@@ -14,8 +14,8 @@ struct SidebarView: View {
                     .onMove { store.moveFavorites(from: $0, to: $1) }
                     .dropDestination(for: URL.self) { urls, index in
                         // 把文件夹拖进“个人收藏”即可加入
-                        let (urls, copies) = DragSource.resolve(urls)
-                        DragSource.discard(copies)
+                        let (urls, copies) = DragCopies.resolve(urls, originals: DragSource.current)
+                        DragCopies.discard(copies)
                         for url in urls.reversed() where isFolder(url) {
                             store.addFavorite(url, at: index)
                         }
@@ -53,7 +53,7 @@ struct SidebarView: View {
         .scrollContentBackground(.hidden)
         .background {
             // macOS 27 上渐变在玻璃之下（见 SidebarCard），这里只画颗粒与边缘高光；macOS 26 上全部铺在列表背后
-            if #available(macOS 27, *) {
+            if SidebarCard.isActive {
                 SidebarThemeLayer(layers: .grain, cornerRadius: SidebarCard.cornerRadius).ignoresSafeArea()
             } else {
                 SidebarThemeLayer().ignoresSafeArea()
@@ -94,6 +94,9 @@ struct SidebarView: View {
 
     // MARK: - 行
 
+    /// 松手那一刻是否按着 ⌥。系统读完拖来的内容才调用放入动作，那时 ⌥ 可能已经松开了
+    @State private var optionAtDrop: Bool?
+
     @ViewBuilder
     private func row(_ entry: SidebarEntry) -> some View {
         HStack(spacing: 0) {
@@ -115,12 +118,19 @@ struct SidebarView: View {
                 .help("推出")
             }
         }
+        // 所在宗卷没有连接、或文件夹已不存在的收藏：保留，但显示为灰色
+        .opacity(entry.isAvailable ? 1 : 0.45)
+        .help(entry.isAvailable ? Text(verbatim: "") : Text("找不到“\(entry.title)”：文件夹已不存在，或所在的宗卷没有连接。"))
         .tag(entry.id)
         .contextMenu { menu(for: entry) }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = entry.location.url else { return false }
-            FileOps.drop(urls, into: url) { workspace.panes.forEach { $0.reload() } }
+            let option = optionAtDrop ?? NSEvent.modifierFlags.contains(.option)
+            optionAtDrop = nil
+            guard let url = entry.location.url, entry.isAvailable else { return false }
+            FileOps.drop(urls, into: url, forceCopy: option) { workspace.panes.forEach { $0.reload() } }
             return true
+        } isTargeted: { targeted in
+            optionAtDrop = targeted ? nil : NSEvent.modifierFlags.contains(.option)
         }
     }
 
@@ -219,7 +229,7 @@ private struct SidebarToneModifier: ViewModifier {
     private func applyAppKitAppearance() {
         DispatchQueue.main.async {
             guard let window = workspace.mainWindow,
-                  let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window) else { return }
+                  let wrapper = SidebarCard.sidebarWrapper(in: window) else { return }
             wrapper.appearance = tone.appearance
         }
     }

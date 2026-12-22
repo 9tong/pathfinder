@@ -8,7 +8,9 @@ final class ThumbnailCache {
 
     private let icons = NSCache<NSString, NSImage>()
     private let thumbnails = NSCache<NSString, NSImage>()
-    private var failures = Set<String>()
+    /// 生成失败的稍后再试：可能只是文件还没写完，或当时系统正忙
+    private var failures: [String: Date] = [:]
+    private let retryInterval: TimeInterval = 30
 
     private init() {
         icons.countLimit = 4000
@@ -30,7 +32,7 @@ final class ThumbnailCache {
     func thumbnail(for url: URL, side: CGFloat, scale: CGFloat, version: Date?) async -> NSImage? {
         let k = key(url, side, version)
         if let image = thumbnails.object(forKey: k as NSString) { return image }
-        if failures.contains(k) { return nil }
+        if let failed = failures[k], Date().timeIntervalSince(failed) < retryInterval { return nil }
         let request = QLThumbnailGenerator.Request(
             fileAt: url, size: CGSize(width: side, height: side), scale: scale,
             representationTypes: .thumbnail)
@@ -38,9 +40,11 @@ final class ThumbnailCache {
             let rep = try await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
             let image = rep.nsImage
             thumbnails.setObject(image, forKey: k as NSString)
+            failures[k] = nil
             return image
         } catch {
-            failures.insert(k)
+            if failures.count > 2000 { failures.removeAll() }
+            failures[k] = Date()
             return nil
         }
     }

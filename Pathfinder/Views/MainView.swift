@@ -15,6 +15,7 @@ struct MainView: View {
                 .padding(.trailing, 10)
                 .padding(.bottom, 10)
                 .padding(.top, 4)
+                .overlay(alignment: .bottomTrailing) { OperationsPanel().padding(24) }
         }
         .navigationTitle(workspace.activePane.location.title)
         .navigationSubtitle(subtitle)
@@ -25,9 +26,7 @@ struct MainView: View {
             case .info(let urls):
                 InfoView(urls: urls)
             case .goToFolder(let paneID):
-                GoToFolderSheet { url in
-                    workspace.panes[paneID].navigate(to: .folder(url))
-                }
+                GoToFolderSheet(pane: workspace.panes[paneID])
             }
         }
         .background(WindowAccessor { workspace.attach(window: $0) })

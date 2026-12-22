@@ -153,7 +153,9 @@ private struct InfoContent: View {
             dimensions = await Task.detached { Self.imageDimensions(target) }.value
         }
         if item.isDirectory || item.isPackage {
-            let (size, count) = await Task.detached(priority: .utility) { Self.folderStats(target) }.value
+            // 关掉简介或切到别的项目时停止统计，否则大文件夹会在后台继续扫很久
+            let scan = Task.detached(priority: .utility) { Self.folderStats(target) }
+            let (size, count) = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
             guard !Task.isCancelled else { return }
             folderSize = size
             if item.isDirectory { folderCount = count }
@@ -175,6 +177,7 @@ private struct InfoContent: View {
         var total: Int64 = 0
         let inCloud = CloudStorage.contains(url)
         for case let file as URL in enumerator {
+            if Task.isCancelled { break }
             if inCloud, CloudStorage.isDataless(file) { enumerator.skipDescendants() }
             let v = try? file.resourceValues(forKeys: Set(keys))
             total += Int64(v?.totalFileAllocatedSize ?? v?.fileAllocatedSize ?? 0)

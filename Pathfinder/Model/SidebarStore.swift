@@ -10,6 +10,7 @@ struct SidebarEntry: Identifiable, Hashable {
     let location: Location
     let kind: Kind
     var isEjectable = false
+    var isAvailable = true
 }
 
 /// 侧边栏数据：个人收藏（可增删、排序）、云盘、最近访问、宗卷。
@@ -22,6 +23,9 @@ final class SidebarStore {
     private(set) var recentFolders: [URL] { didSet { rebuildEntries() } }
     private(set) var volumes: [SidebarEntry] = [] { didSet { rebuildEntries() } }
     private var cloudRoots: [URL] = [] { didSet { rebuildEntries() } }
+    /// 现在访问不到的收藏与最近访问（宗卷没有连接、已被删除），在后台检查
+    private var unavailable: Set<String> = [] { didSet { if oldValue != unavailable { rebuildEntries() } } }
+    @ObservationIgnored private var availabilityTask: Task<Void, Never>?
     @ObservationIgnored private var cloudWatcher: DirectoryWatcher?
 
     // 侧边栏条目只在数据变化时重建：生成标题需要读取文件系统的本地化名称，
@@ -48,10 +52,11 @@ final class SidebarStore {
          .folder(KnownPlaces.downloads), .folder(KnownPlaces.applications)]
     }
 
-    private init() {
+    init() {
         let d = UserDefaults.standard
         if let saved = d.stringArray(forKey: "favorites") {
-            favorites = saved.compactMap(Location.init(storageValue:))
+            // 不检查是否存在：移动硬盘没插上时，上面的收藏也要留着
+            favorites = saved.map(Location.init(favorite:))
         } else {
             // 首次启动：默认位置 + 旧版本“已固定”的文件夹
             let legacy = (d.stringArray(forKey: "pinned") ?? []).compactMap(Location.init(storageValue:))
@@ -62,15 +67,34 @@ final class SidebarStore {
         refreshCloudRoots()
         // 监听不到时（例如 CloudStorage 目录当时还不存在），切回应用时补上
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { SidebarStore.shared.refreshCloudRoots() }
+            MainActor.assumeIsolated {
+                SidebarStore.shared.refreshCloudRoots()
+                SidebarStore.shared.refreshAvailability()
+            }
         }
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             nc.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { SidebarStore.shared.refreshVolumes() }
+                MainActor.assumeIsolated {
+                    SidebarStore.shared.refreshVolumes()
+                    SidebarStore.shared.refreshAvailability()
+                }
             }
         }
         rebuildEntries()
+        refreshAvailability()
+    }
+
+    /// 在后台检查：网络宗卷断线时，查询文件是否存在可能会卡很久。
+    private func refreshAvailability() {
+        let paths = (favorites.compactMap(\.url) + recentFolders).map(\.path)
+        availabilityTask?.cancel()
+        availabilityTask = Task {
+            let missing = await Task.detached(priority: .utility) {
+                Set(paths.filter { !FileManager.default.fileExists(atPath: $0) })
+            }.value
+            if !Task.isCancelled { unavailable = missing }
+        }
     }
 
     // MARK: - 分组
@@ -78,7 +102,8 @@ final class SidebarStore {
     private func rebuildEntries() {
         favoriteEntries = favorites.map { location in
             SidebarEntry(id: "fav:\(location.storageValue)", title: location.title,
-                         symbol: Self.symbol(for: location), location: location, kind: .favorite)
+                         symbol: Self.symbol(for: location), location: location, kind: .favorite,
+                         isAvailable: !unavailable.contains(location.url?.path ?? ""))
         }
         cloud = KnownPlaces.iCloudAvailable
             ? [SidebarEntry(id: "cloud:drive", title: String(localized: "iCloud 云盘"), symbol: "icloud",
@@ -88,7 +113,7 @@ final class SidebarStore {
             SidebarEntry(id: "cloud:\($0.path)", title: CloudStorage.title(for: $0, among: cloudRoots), symbol: "cloud",
                          location: .folder($0), kind: .cloud)
         }
-        recentEntries = recentFolders.prefix(8).map {
+        recentEntries = recentFolders.lazy.filter { !self.unavailable.contains($0.path) }.prefix(8).map {
             SidebarEntry(id: "recent:\($0.path)", title: Location.folder($0).title, symbol: "clock.arrow.circlepath",
                          location: .folder($0), kind: .recent)
         }
@@ -155,10 +180,11 @@ final class SidebarStore {
 
     func recordVisit(_ url: URL) {
         let std = url.standardizedFileURL
-        recentFolders.removeAll { $0.standardizedFileURL.path == std.path }
-        recentFolders.insert(std, at: 0)
-        if recentFolders.count > 20 { recentFolders.removeLast(recentFolders.count - 20) }
+        guard recentFolders.first?.path != std.path else { return }
+        // 改好再一次赋值：每次赋值都会重建侧边栏条目
+        recentFolders = Array(([std] + recentFolders.filter { $0.standardizedFileURL.path != std.path }).prefix(20))
         save()
+        refreshAvailability()
     }
 
     func removeRecent(_ url: URL) {
@@ -202,10 +228,13 @@ final class SidebarStore {
 
     func eject(_ entry: SidebarEntry) {
         guard let url = entry.location.url else { return }
-        do {
-            try NSWorkspace.shared.unmountAndEjectDevice(at: url)
-        } catch {
-            FileOps.present(error)
+        // 推出可能要等数据写完，放在后台，免得界面卡住
+        Task {
+            do {
+                try await Task.detached { try NSWorkspace.shared.unmountAndEjectDevice(at: url) }.value
+            } catch {
+                FileOps.present(error)
+            }
         }
     }
 

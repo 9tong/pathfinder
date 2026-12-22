@@ -49,7 +49,7 @@ enum DebugSnapshot {
         case "dump": dump()
         case "sidebar": dumpSidebar()
         case "dragdivider": // 从分隔线处真实拖动（经事件队列）dragdivider=dx，再打印侧边栏宽度
-            guard let window = ws.mainWindow, let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window) else { break }
+            guard let window = ws.mainWindow, let wrapper = SidebarCard.sidebarWrapper(in: window) else { break }
             let dx = CGFloat(Double(arg) ?? 40)
             let start = NSPoint(x: wrapper.frame.maxX - 0.25, y: window.contentView!.bounds.midY)
             print("DIVIDER before width=\(wrapper.frame.width)")
@@ -65,7 +65,7 @@ enum DebugSnapshot {
             post(.leftMouseUp, start.x + dx)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { print("DIVIDER after width=\(wrapper.frame.width)"); fflush(stdout) }
         case "fakedesktop": // 截图拿不到桌面：在玻璃下方放一张彩色底，模拟透出来的壁纸
-            if let window = ws.mainWindow, let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window),
+            if let window = ws.mainWindow, let wrapper = SidebarCard.sidebarWrapper(in: window),
                let backdrop = wrapper.subviews.first(where: { $0.identifier == SidebarCard.backdropID }) {
                 let fake = NSHostingView(rootView: ZStack {
                     LinearGradient(colors: [.orange, .pink, .purple, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -77,11 +77,11 @@ enum DebugSnapshot {
                 wrapper.addSubview(fake, positioned: .above, relativeTo: backdrop)
             }
         case "notint":
-            if let window = ws.mainWindow, let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window) {
+            if let window = ws.mainWindow, let wrapper = SidebarCard.sidebarWrapper(in: window) {
                 wrapper.subviews.lazy.compactMap { $0 as? NSGlassEffectView }.first?.tintColor = nil
             }
         case "glassstyle": // glassstyle=clear|regular
-            if let window = ws.mainWindow, let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window),
+            if let window = ws.mainWindow, let wrapper = SidebarCard.sidebarWrapper(in: window),
                let glass = wrapper.subviews.lazy.compactMap({ $0 as? NSGlassEffectView }).first {
                 glass.style = arg == "clear" ? .clear : .regular
             }
@@ -272,13 +272,44 @@ enum DebugSnapshot {
         case "simdrop": // simdrop=路径1,路径2>目标文件夹：按真实放下的同一条路径处理这些路径（用来模拟 SwiftUI 给出的副本）
             let parts = arg.split(separator: ">").map(String.init)
             if parts.count == 2 {
-                _ = ws.activePane.acceptDrop(parts[0].split(separator: ",").map { URL(fileURLWithPath: String($0)) },
-                                             into: URL(fileURLWithPath: parts[1]))
+                ws.activePane.acceptDrop(DropReader.Contents(files: parts[0].split(separator: ",").map { URL(fileURLWithPath: String($0)) }),
+                                         into: URL(fileURLWithPath: parts[1]), forceCopy: false, dragged: DragSource.current)
             }
         case "droppb": // droppb=目标文件夹：把拖动剪贴板里此刻的文件路径按真实放下的路径处理（dragfrom 之后使用）
             let urls = NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             print("DROPPB \(urls.map(\.path))")
-            _ = ws.activePane.acceptDrop(urls, into: URL(fileURLWithPath: arg))
+            ws.activePane.acceptDrop(DropReader.Contents(files: urls), into: URL(fileURLWithPath: arg), forceCopy: false, dragged: DragSource.current)
+        case "promisedrop", "imagedrop": // promisedrop=x,y：把一个文件承诺（或图片内容）放到窗口中的这一点，走 SwiftUI 的真实放入路径
+            let xy = arg.split(separator: ",").compactMap { Double($0) }
+            if xy.count == 2, let window = ws.mainWindow { FakeDrop.perform(at: CGPoint(x: xy[0], y: xy[1]), in: window, promise: parts[0] == "promisedrop") }
+        case "band": // band=x1,y1,x2,y2：按住从一点拖到另一点（框选），打印选中了什么
+            let v = arg.split(separator: ",").compactMap { Double($0) }
+            guard v.count == 4 else { break }
+            click(at: CGPoint(x: v[0], y: v[1]), types: [.leftMouseDown])
+            for i in 1...8 { click(at: CGPoint(x: v[0] + (v[2] - v[0]) * Double(i) / 8, y: v[1] + (v[3] - v[1]) * Double(i) / 8), types: [.leftMouseDragged]) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                print("BAND \(ws.activePane.selectedItems.map(\.name).sorted())"); fflush(stdout)
+                click(at: CGPoint(x: v[2], y: v[3]), types: [.leftMouseUp])
+            }
+        case "card": print("CARD active=\(SidebarCard.isActive) wrapper=\(ws.mainWindow.flatMap { SidebarCard.sidebarWrapper(in: $0) }.map { "\($0.className) \($0.frame)" } ?? "nil")")
+        case "ops": // 打印正在进行的文件操作
+            print("OPS \(FileOperationCenter.shared.operations.map { "\($0.title) visible=\($0.isVisible) \($0.progress.completed)/\($0.progress.total) \($0.progress.currentName)" })")
+        case "cancelops": FileOperationCenter.shared.cancelAll()
+        case "quit": NSApp.terminate(nil)
+        case "closewindow": ws.mainWindow?.performClose(nil)
+        case "commands": // 打印文件命令现在能不能用
+            print("COMMANDS accepts=\(ws.acceptsFileCommands) key=\(NSApp.keyWindow?.title ?? "nil")")
+            for top in NSApp.mainMenu?.items ?? [] {
+                top.submenu?.update()
+                for item in top.submenu?.items ?? [] where ["Duplicate", "New Folder", "复制副本", "新建文件夹"].contains(item.title) {
+                    print("COMMAND \(item.title) enabled=\(item.isEnabled)")
+                }
+            }
+        case "opensettings":
+            if let menu = NSApp.mainMenu?.items.first?.submenu, let i = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) { menu.performActionForItem(at: i) }
+        case "arrow": // arrow=down 或 arrow=shift+up：经面板的键盘移动
+            let shift = arg.hasPrefix("shift+"), dir = String(arg.split(separator: "+").last ?? "")
+            ws.activePane.moveSelection(dx: dir == "left" ? -1 : dir == "right" ? 1 : 0, dy: dir == "up" ? -1 : dir == "down" ? 1 : 0, extend: shift)
         case "click": // click=x,y（窗口内容坐标，左上角为原点，单位 pt）
             let xy = arg.split(separator: ",").compactMap { Double($0) }
             if xy.count == 2 { click(at: CGPoint(x: xy[0], y: xy[1])) }

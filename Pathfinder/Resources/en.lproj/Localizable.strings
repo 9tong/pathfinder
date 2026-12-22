@@ -188,3 +188,32 @@
 "剪切" = "Cut";
 "粘贴" = "Paste";
 "全选" = "Select All";
+
+/* 文件操作：进度、同名、出错 */
+"不能把“%@”放进它自己里面。" = "“%@” can’t be placed inside itself.";
+"“%@”已拷贝到新位置，但无法移除原来的那份：%@" = "“%@” was copied to the new location, but the original couldn’t be removed: %@";
+"“%@”中已有名为“%@”的项目" = "“%@” already contains an item named “%@”";
+"不能使用名称“%@”" = "The name “%@” can’t be used";
+"名称中不能包含“/”或“:”。" = "Names can’t contain “/” or “:”.";
+"可以先在原来的应用里导出，再放到这里。" = "Try exporting from the original app first, then drop the files here.";
+"正在移动到“%@”" = "Moving to “%@”";
+"正在拷贝到“%@”" = "Copying to “%@”";
+"“保留两者”会给新来的项目换个名字；“替换”会把原有的项目移到废纸篓，可以撤销。" = "Keep Both gives the new item a different name. Replace moves the existing item to the Trash and can be undone.";
+"保留两者" = "Keep Both";
+"替换" = "Replace";
+"跳过" = "Skip";
+"正在删除" = "Deleting";
+"正在清倒废纸篓" = "Emptying Trash";
+"正在压缩" = "Compressing";
+"正在解压缩" = "Extracting";
+"正在还原“%@”" = "Reverting “%@”";
+"停止" = "Stop";
+"正在停止…" = "Stopping…";
+"前往上层文件夹" = "Go to Enclosing Folder";
+"还有文件操作没有完成" = "File operations are still in progress";
+"停止时，已经完成的部分会保留，正在处理的那一项会清理掉，不留下不完整的文件。" = "If you stop, finished items are kept and the item in progress is cleaned up, so no incomplete files are left behind.";
+"完成后退出" = "Quit When Finished";
+"停止并退出" = "Stop and Quit";
+"立即删除" = "Delete Immediately";
+"找不到“%@”：文件夹已不存在，或所在的宗卷没有连接。" = "Can’t find “%@”: the folder no longer exists or its volume isn’t connected.";
+"%lld 个项目中有 %lld 个没有完成" = "%2$lld of %1$lld items couldn’t be completed";

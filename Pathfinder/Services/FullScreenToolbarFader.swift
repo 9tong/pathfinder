@@ -1,6 +1,7 @@
 import AppKit
 
-/// 全屏下的窗口外观调整（每帧检查，仅在全屏时运行）：
+/// 全屏下的窗口外观调整（仅在全屏时运行；鼠标靠近屏幕顶部、工具栏可能滑动时逐帧检查，平时每秒只看几次）：
+/// 依赖系统内部的视图名称；名称变了、找不到时不做任何改动，工具栏保持系统自带的样子。
 /// 1. 工具栏由单独的 NSToolbarFullScreenWindow 承载。它静止在面板上方时保持透明（与窗口模式一致）；
 ///    随菜单栏滑下、盖住面板时，按遮挡程度逐帧淡入系统自带的背景与分隔线，滑回时再淡出。
 /// 2. 系统在全屏下把浮动侧边栏的顶部边距设为 0，这里让它与底部边距保持一致。
@@ -17,6 +18,7 @@ final class FullScreenToolbarFader: NSObject {
     private var displayLink: CADisplayLink?
     private var currentAlpha: CGFloat = -1
     private weak var sidebarGlass: NSView?
+    private var isFullRate = true
 
     func start(for window: NSWindow) {
         mainWindow = window
@@ -24,6 +26,7 @@ final class FullScreenToolbarFader: NSObject {
         toolbarWindow = nil
         chromeViews = []
         currentAlpha = -1
+        isFullRate = true
         displayLink?.invalidate()
         guard let view = window.contentView else { return }
         let link = view.displayLink(target: self, selector: #selector(tick))
@@ -41,6 +44,7 @@ final class FullScreenToolbarFader: NSObject {
 
     @objc private func tick() {
         guard let window = mainWindow, window.styleMask.contains(.fullScreen) else { return }
+        adjustRate(for: window)
         alignSidebarInsets(in: window)
         guard let toolbar = findToolbarWindow(for: window) else { return }
         if chromeViews.isEmpty || chromeViews.contains(where: { $0.window !== toolbar }) {
@@ -49,6 +53,15 @@ final class FullScreenToolbarFader: NSObject {
             currentAlpha = -1
         }
         apply(alpha: targetAlpha(main: window, toolbar: toolbar))
+    }
+
+    /// 菜单栏与工具栏只在鼠标到了屏幕顶部时才滑动，其余时间不必逐帧检查。
+    private func adjustRate(for window: NSWindow) {
+        let distance = window.frame.maxY - NSEvent.mouseLocation.y
+        let sliding = currentAlpha > 0.01 || (distance < 160 && distance > -160)
+        guard sliding != isFullRate else { return }
+        isFullRate = sliding
+        displayLink?.preferredFrameRateRange = sliding ? .default : CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
     }
 
     /// 工具栏底边压到面板顶部以下多少，就淡入多少。
@@ -95,25 +108,14 @@ final class FullScreenToolbarFader: NSObject {
     }
 
     private static func findSidebarGlass(in window: NSWindow) -> NSView? {
-        sidebarWrapper(in: window)?.subviews.first { $0.className.contains("GlassEffectView") }
-    }
-
-    /// 第一个分栏（侧边栏）的包装视图
-    static func sidebarWrapper(in window: NSWindow) -> NSView? {
-        var stack: [NSView] = [window.contentView].compactMap { $0 }
-        while let view = stack.popLast() {
-            if let split = view as? NSSplitView {
-                let wrappers = split.subviews.filter { $0.className.contains("SplitViewItemViewWrapper") }
-                return wrappers.min { $0.frame.width < $1.frame.width }
-            }
-            stack.append(contentsOf: view.subviews)
-        }
-        return nil
+        SidebarCard.sidebarWrapper(in: window)?.subviews.first { $0 is NSGlassEffectView || $0.className.contains("GlassEffectView") }
     }
 
     private func findToolbarWindow(for window: NSWindow) -> NSWindow? {
         if let toolbarWindow, toolbarWindow.isVisible { return toolbarWindow }
         toolbarWindow = NSApp.windows.first { $0 !== window && $0.className.contains("ToolbarFullScreen") }
+            // 全屏时窗口按钮随工具栏一起挪到那个窗口里
+            ?? window.standardWindowButton(.closeButton)?.window.flatMap { $0 === window ? nil : $0 }
         return toolbarWindow
     }
 

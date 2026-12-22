@@ -22,7 +22,6 @@ struct InlineRenameField: View {
     }
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespaces) }
-    private var isValid: Bool { !trimmed.isEmpty && !trimmed.contains("/") && !trimmed.contains(":") }
 
     var body: some View {
         TextField("", text: $text)
@@ -61,40 +60,39 @@ struct InlineRenameField: View {
     private func finish(commit: Bool) {
         guard !finished else { return }
         finished = true
-        pane.finishRename(item, newName: commit && isValid ? trimmed : nil)
+        pane.finishRename(item, newName: commit ? trimmed : nil)
     }
 }
 
 // MARK: - 前往文件夹
 
 struct GoToFolderSheet: View {
-    let onGo: (URL) -> Void
+    let pane: PaneState
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage("goto.last") private var path = "~/"
     @FocusState private var focused: Bool
-    @State private var error: String?
+    @State private var notFound = false
+    @State private var suggestions: [URL] = []
 
-    private var expanded: String { (path as NSString).expandingTildeInPath }
-
-    /// 根据输入补全的子文件夹建议。
-    private var suggestions: [URL] {
+    /// 根据输入补全的子文件夹建议。在后台读取：输入到网络宗卷时可能很慢。
+    nonisolated private static func suggestions(for path: String) -> [URL] {
         let fm = FileManager.default
-        let full = expanded
+        let full = (path as NSString).expandingTildeInPath + (path.hasSuffix("/") ? "/" : "")
         let (dir, prefix): (String, String) = full.hasSuffix("/")
             ? (full, "")
             : ((full as NSString).deletingLastPathComponent, (full as NSString).lastPathComponent)
-        guard let names = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
-        return names
+        guard full.hasPrefix("/"), let names = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
+        return Array(names
             .filter { !$0.hasPrefix(".") && (prefix.isEmpty || $0.lowercased().hasPrefix(prefix.lowercased())) }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .lazy
             .map { URL(fileURLWithPath: dir).appendingPathComponent($0) }
             .filter { url in
                 var isDir: ObjCBool = false
                 return fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
             }
-            .prefix(7)
-            .map { $0 }
+            .prefix(7))
     }
 
     var body: some View {
@@ -106,10 +104,9 @@ struct GoToFolderSheet: View {
                 .font(.system(.body, design: .monospaced))
                 .focused($focused)
                 .onSubmit(go)
-            let items = suggestions
-            if !items.isEmpty {
+            if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(items, id: \.self) { url in
+                    ForEach(suggestions, id: \.self) { url in
                         Button {
                             path = (url.path as NSString).abbreviatingWithTildeInPath + "/"
                         } label: {
@@ -129,8 +126,8 @@ struct GoToFolderSheet: View {
                 .padding(4)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            if let error {
-                Text(error).font(.caption).foregroundStyle(.red)
+            if notFound {
+                Text("找不到该文件夹。").font(.caption).foregroundStyle(.red)
             }
             HStack {
                 Spacer()
@@ -146,18 +143,19 @@ struct GoToFolderSheet: View {
         .padding(22)
         .frame(width: 460)
         .onAppear { focused = true }
+        .task(id: path) {
+            notFound = false
+            // 连续输入时只为停下来的内容读一次
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let path = path
+            let found = await Task.detached(priority: .userInitiated) { Self.suggestions(for: path) }.value
+            if !Task.isCancelled { suggestions = found }
+        }
     }
 
     private func go() {
-        var isDir: ObjCBool = false
-        let full = expanded
-        guard FileManager.default.fileExists(atPath: full, isDirectory: &isDir) else {
-            error = String(localized: "找不到该文件夹。")
-            return
-        }
-        let url = URL(fileURLWithPath: full, isDirectory: isDir.boolValue)
-        dismiss()
-        onGo(isDir.boolValue ? url : url.deletingLastPathComponent())
+        if pane.goToPath(path) { dismiss() } else { notFound = true }
     }
 }
 
@@ -204,6 +202,7 @@ struct SettingsView: View {
                 LabeledContent("打开 / 上层", value: "⌘↓ / ⌘↑")
                 LabeledContent("拷贝 / 粘贴 / 移动到此", value: "⌘C / ⌘V / ⌥⌘V")
                 LabeledContent("移到废纸篓", value: "⌘⌫")
+                LabeledContent("立即删除", value: "⌥⌘⌫")
             }
         }
         .formStyle(.grouped)

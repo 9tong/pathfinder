@@ -311,7 +311,6 @@ private struct CrumbButton: View {
     let crumb: Crumb
     let isLast: Bool
     let pane: PaneState
-    @State private var isTargeted = false
     @State private var frameOwner = UUID()
 
     var body: some View {
@@ -333,16 +332,14 @@ private struct CrumbButton: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .background {
-                if isTargeted || pane.dropTargetFolder == crumb.url {
+                if pane.dropTargetFolder == crumb.url {
                     Capsule().fill(Color.accentColor.opacity(0.25))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .dropDestination(for: URL.self) { urls, _ in
-            pane.acceptDrop(urls, into: crumb.url)
-        } isTargeted: { isTargeted = $0 }
+        .onDrop(of: DropReader.acceptedTypes, delegate: PaneDropDelegate(pane: pane, fixedFolder: crumb.url))
         // 内层的拖放目标收不到时，面板的拖放处理按这些位置判断落点
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pane.crumbFrames[crumb.url] = ($0, frameOwner) }
         .onDisappear { if pane.crumbFrames[crumb.url]?.owner == frameOwner { pane.crumbFrames[crumb.url] = nil } }

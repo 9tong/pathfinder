@@ -9,13 +9,22 @@ import SwiftUI
 /// 卡片外侧再加一圈柔和的投影，让它浮起来。
 /// 上、下、左留边并加圆角；卡片向右多占 inset，面板网格相应让开（见 MainView）。
 /// macOS 26 上系统自己会画卡片，无需处理。
+///
+/// 这依赖系统内部的视图结构。结构变了、找不到玻璃面板时就什么都不改，用系统自带的样子（见 Status）。
 @MainActor
 enum SidebarCard {
+    /// 卡片是否真的画出来了；画不出来时，界面其余部分不要为它让位
+    @Observable
+    final class Status {
+        fileprivate(set) var isAvailable = true
+    }
+    static let status = Status()
+
     static let inset: CGFloat = 8
     static let cornerRadius: CGFloat = 18
-    /// 当前系统上是否由这里绘制卡片
+    /// 是否由这里绘制卡片
     static var isActive: Bool {
-        if #available(macOS 27, *) { true } else { false }
+        if #available(macOS 27, *) { status.isAvailable } else { false }
     }
     /// 已应用到玻璃上的主题，主题变化时才重新染色
     private static var tintedTheme: SidebarTheme?
@@ -24,20 +33,43 @@ enum SidebarCard {
 
     /// 收起或展开侧边栏。直接找到分栏控制器：走响应链的话，窗口没有焦点时找不到它，点击会没反应。
     static func toggleSidebar() {
-        var views: [NSView] = [WorkspaceState.shared.mainWindow?.contentView].compactMap { $0 }
+        if let window = WorkspaceState.shared.mainWindow { splitController(in: window)?.toggleSidebar(nil) }
+    }
+
+    private static func splitController(in window: NSWindow) -> NSSplitViewController? {
+        var views: [NSView] = [window.contentView].compactMap { $0 }
         while let view = views.popLast() {
-            if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
-                controller.toggleSidebar(nil)
-                return
-            }
+            if let controller = (view as? NSSplitView)?.delegate as? NSSplitViewController { return controller }
             views.append(contentsOf: view.subviews)
         }
+        return nil
+    }
+
+    /// 侧边栏那一栏的外框：侧边栏控制器的视图往上，直到 NSSplitView 的直接子视图。只用公开接口。
+    static func sidebarWrapper(in window: NSWindow) -> NSView? {
+        guard let controller = splitController(in: window),
+              let item = controller.splitViewItems.first(where: { $0.behavior == .sidebar }) ?? controller.splitViewItems.first,
+              item.viewController.isViewLoaded else { return nil }
+        var view = item.viewController.view
+        while let parent = view.superview, parent !== controller.splitView { view = parent }
+        return view.superview === controller.splitView ? view : nil
+    }
+
+    /// 窗口布局完成后调用：找不到玻璃面板就改用系统样式。
+    static func checkAvailability(in window: NSWindow) {
+        guard #available(macOS 27, *) else { return }
+        let found = sidebarWrapper(in: window).map { glass(in: $0) != nil } ?? false
+        if status.isAvailable != found { status.isAvailable = found }
+    }
+
+    @available(macOS 26, *)
+    private static func glass(in wrapper: NSView) -> NSGlassEffectView? {
+        wrapper.subviews.lazy.compactMap { $0 as? NSGlassEffectView }.first
     }
 
     static func apply(in window: NSWindow) {
         guard #available(macOS 27, *),
-              let wrapper = FullScreenToolbarFader.sidebarWrapper(in: window),
-              let glass = wrapper.subviews.lazy.compactMap({ $0 as? NSGlassEffectView }).first else { return }
+              let wrapper = sidebarWrapper(in: window), let glass = glass(in: wrapper) else { return }
         if glass.cornerRadius != cornerRadius { glass.cornerRadius = cornerRadius }
         if glass.style != .clear { glass.style = .clear }
         let theme = SidebarStore.shared.theme

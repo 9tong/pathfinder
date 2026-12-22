@@ -66,5 +66,53 @@
 			<string>%2$lld items</string>
 		</dict>
 	</dict>
+	<key>…以及另外 %lld 个</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>…and %lld more</string>
+			<key>other</key>
+			<string>…and %lld more</string>
+		</dict>
+	</dict>
+	<key>有 %lld 个拖来的项目无法读取</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld dropped item couldn’t be read</string>
+			<key>other</key>
+			<string>%lld dropped items couldn’t be read</string>
+		</dict>
+	</dict>
+	<key>“%@”中已有 %lld 个同名项目</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>“%1$@” already contains %2$#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld item with the same name</string>
+			<key>other</key>
+			<string>%lld items with the same names</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

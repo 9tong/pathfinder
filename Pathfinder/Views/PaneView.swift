@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// 面板内容（头部、文件视图、底部滑块）。圆角卡片外观（裁切、边框、投影）由 PaneGridView 绘制，
 /// 这样切换布局时只需动画卡片外形，内容只重新布局一次。
@@ -24,7 +23,7 @@ struct PaneView: View {
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { pane.dropAreaOrigin = $0 }
             // 整个面板只用这一个拖放处理：落在文件夹上就放进文件夹，否则放进当前文件夹。
             // 不在每个文件夹上各挂一个拖放目标——它们与外层的拖放目标叠在一起时收不到拖放。
-            .onDrop(of: [.fileURL], delegate: PaneDropDelegate(pane: pane))
+            .onDrop(of: DropReader.acceptedTypes, delegate: PaneDropDelegate(pane: pane))
     }
 
     @ViewBuilder
@@ -94,6 +93,8 @@ struct PaneErrorView: View {
             ContentUnavailableView {
                 Label("文件夹已不存在", systemImage: "questionmark.folder")
             } actions: {
+                Button("前往上层文件夹") { pane.goToNearestExistingFolder() }
+                    .buttonStyle(.glassProminent)
                 Button("返回个人文件夹") { pane.navigate(to: .folder(KnownPlaces.home)) }
                     .buttonStyle(.glass)
             }
@@ -136,11 +137,14 @@ struct ThumbnailSizeBar: View {
     }
 }
 
-/// 面板的拖放处理。
-private struct PaneDropDelegate: DropDelegate {
+/// 面板的拖放处理；路径栏的每一级也用它，放进固定的那个文件夹。
+struct PaneDropDelegate: DropDelegate {
     let pane: PaneState
+    var fixedFolder: URL?
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+    private func folder(for info: DropInfo) -> URL? { fixedFolder ?? pane.dropFolder(at: info.location) }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: DropReader.acceptedTypes) }
 
     func dropEntered(info: DropInfo) {
         withAnimation(.easeOut(duration: 0.15)) { pane.isDropTargeted = true }
@@ -148,8 +152,8 @@ private struct PaneDropDelegate: DropDelegate {
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        let folder = pane.dropFolder(at: info.location)
-        if folder != pane.dropTargetFolder { pane.dropTargetFolder = folder }
+        let target = folder(for: info)
+        if target != pane.dropTargetFolder { pane.dropTargetFolder = target }
         return DropProposal(operation: NSEvent.modifierFlags.contains(.option) ? .copy : .move)
     }
 
@@ -159,35 +163,21 @@ private struct PaneDropDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        let folder = pane.dropFolder(at: info.location)
-        let providers = info.itemProviders(for: [.fileURL])
+        let target = folder(for: info)
+        let providers = info.itemProviders(for: DropReader.acceptedTypes)
         pane.isDropTargeted = false
         pane.dropTargetFolder = nil
-        guard !providers.isEmpty else { return false }
+        guard !providers.isEmpty, let dir = target ?? pane.currentFolder else { return false }
+        // 读取内容需要时间，⌥ 与拖动来源都要在松手的当下记住
+        let forceCopy = NSEvent.modifierFlags.contains(.option)
+        let dragged = DragSource.current
+        let reading = DropReader.read(providers)
         Task { @MainActor in
-            var urls: [URL] = []
-            for provider in providers {
-                if let url = await Self.fileURL(from: provider) { urls.append(url) }
-            }
+            var contents = await reading.value
             // 把文件夹拖到它自己身上时，不把它算进去
-            urls.removeAll { $0.standardizedFileURL.path == folder?.standardizedFileURL.path }
-            guard !urls.isEmpty else { return }
-            _ = pane.acceptDrop(urls, into: folder)
+            contents.files.removeAll { $0.standardizedFileURL.path == dir.standardizedFileURL.path }
+            pane.acceptDrop(contents, into: dir, forceCopy: forceCopy, dragged: dragged)
         }
         return true
-    }
-
-    private static func fileURL(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
-                let url: URL? = switch item {
-                case let data as Data: URL(dataRepresentation: data, relativeTo: nil)
-                case let url as URL: url
-                case let string as String: URL(string: string)
-                default: nil
-                }
-                continuation.resume(returning: url?.isFileURL == true ? url : nil)
-            }
-        }
     }
 }
