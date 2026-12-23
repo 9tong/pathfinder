@@ -1,8 +1,6 @@
 #!/bin/bash
-# 重新生成全部图标：
-# 1. AppIcon.icon 的图层由 draw_icon.swift 矢量绘制。icon.json 按外观显示不同图层：
-#    浅色外观是白天（阳光、蓝天），深色外观是夜晚（星空），透明与着色样式用夜晚版（图形更清晰）
-# 2. 运行时 Dock 图标（应用外观设为“浅色”或“深色”时使用）
+# 修改 AppIcon.icon（用 Icon Composer，或直接改 Assets 里的 SVG）后，重新生成运行时的 Dock 图标：
+# 应用外观设为“浅色”或“深色”时使用，与系统外观无关
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,8 +9,6 @@ ICON=Pathfinder/Resources/AppIcon.icon
 ASSETS=Pathfinder/Resources/Assets.xcassets
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-
-swift scripts/draw_icon.swift "$ICON/Assets"
 
 for rendition in Default Dark; do
   "$ICTOOL" "$ICON" --export-image --output-file "$TMP/$rendition.png" \

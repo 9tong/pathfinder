@@ -50,19 +50,19 @@ SIGN_IDENTITY="Developer ID Application: 名字 (TEAMID)" NOTARY_PROFILE=pathfin
 
 ### 应用图标
 
-应用图标是 Icon Composer 格式的 `Pathfinder/Resources/AppIcon.icon`，随系统外观在白天与夜晚之间切换。构图相同：地球的弧面占据下半部，太阳或最亮的那颗星悬在地平线上方。
+应用图标是 Icon Composer 格式的 `Pathfinder/Resources/AppIcon.icon`，随系统外观在白天与夜晚之间切换。构图相同：文件夹上一条小路，通向从后面升起的光。
 
-- **浅色外观（白天）**：蓝天、阳光与淡淡的高云，地平线泛白。
-- **深色外观（夜晚）**：星空下的地平线，地球边缘泛起由青到紫的多层大气光晕。
-- **透明与着色样式**：使用夜晚版，图形更清晰。
+- **浅色外观（白天）**：蓝天、蓝色文件夹与太阳。
+- **深色外观（夜晚）**：星空、靛蓝色文件夹与满月。
+- **透明与着色样式**：使用夜晚版。
 
-各图层由 `scripts/draw_icon.swift` 矢量绘制，在 Icon Composer 中分组叠加液态玻璃、高光与投影（只有地球和星星用玻璃，太阳、大气光晕与天空保持柔和）；`icon.json` 通过 `hidden-specializations` 决定每种外观显示哪些图层。修改绘制脚本后重新生成：
+各图层是 `AppIcon.icon/Assets` 里的 SVG，液态玻璃、高光与投影由系统叠加；`icon.json` 通过 `hidden-specializations` 决定每种外观显示哪些图层。修改后运行：
 
 ```bash
 ./scripts/make_icons.sh
 ```
 
-它会更新 `.icon` 的图层，以及应用外观设为“浅色”或“深色”时运行中使用的 Dock 图标。
+它会更新应用外观设为“浅色”或“深色”时运行中使用的 Dock 图标。
 
 ## 功能
 

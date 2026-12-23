@@ -2,39 +2,105 @@
   "fill-specializations": [
     {
       "value": {
-        "automatic-gradient": "extended-srgb:0.17000,0.50000,0.92000,1.00000"
+        "linear-gradient": [
+          "extended-srgb:0.38431,0.76471,1.00000,1.00000",
+          "extended-srgb:0.86667,0.95294,1.00000,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
       }
     },
     {
       "appearance": "dark",
       "value": {
-        "automatic-gradient": "extended-srgb:0.03000,0.04000,0.13000,1.00000"
+        "linear-gradient": [
+          "extended-srgb:0.16471,0.19608,0.50196,1.00000",
+          "extended-srgb:0.03922,0.04706,0.15686,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.16471,0.19608,0.50196,1.00000",
+          "extended-srgb:0.03922,0.04706,0.15686,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
       }
     }
   ],
   "groups": [
     {
+      "name": "Front",
       "layers": [
         {
-          "glass": true,
+          "glass": false,
+          "image-name": "TrailDay.svg",
+          "name": "TrailDay",
           "hidden-specializations": [
             {
-              "value": true
+              "value": false
             },
             {
               "appearance": "dark",
-              "value": false
+              "value": true
             },
             {
               "appearance": "tinted",
-              "value": false
+              "value": true
             }
-          ],
-          "image-name": "Stars.png",
-          "name": "Stars"
+          ]
         },
         {
           "glass": false,
+          "image-name": "TrailNight.svg",
+          "name": "TrailNight",
+          "hidden-specializations": [
+            {
+              "value": true
+            },
+            {
+              "appearance": "dark",
+              "value": false
+            },
+            {
+              "appearance": "tinted",
+              "value": false
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "FrontDay.svg",
+          "name": "FrontDay",
           "hidden-specializations": [
             {
               "value": false
@@ -47,12 +113,77 @@
               "appearance": "tinted",
               "value": true
             }
-          ],
-          "image-name": "DaySun.png",
-          "name": "Sun"
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "FrontNight.svg",
+          "name": "FrontNight",
+          "hidden-specializations": [
+            {
+              "value": true
+            },
+            {
+              "appearance": "dark",
+              "value": false
+            },
+            {
+              "appearance": "tinted",
+              "value": false
+            }
+          ]
         }
       ],
-      "name": "Stars",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Light",
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "LightDay.svg",
+          "name": "LightDay",
+          "hidden-specializations": [
+            {
+              "value": false
+            },
+            {
+              "appearance": "dark",
+              "value": true
+            },
+            {
+              "appearance": "tinted",
+              "value": true
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "LightNight.svg",
+          "name": "LightNight",
+          "hidden-specializations": [
+            {
+              "value": true
+            },
+            {
+              "appearance": "dark",
+              "value": false
+            },
+            {
+              "appearance": "tinted",
+              "value": false
+            }
+          ]
+        }
+      ],
       "shadow": {
         "kind": "layer-color",
         "opacity": 0.6
@@ -64,98 +195,48 @@
       }
     },
     {
-      "layers": [
-        {
-          "glass": false,
-          "hidden-specializations": [
-            {
-              "value": true
-            },
-            {
-              "appearance": "dark",
-              "value": false
-            },
-            {
-              "appearance": "tinted",
-              "value": false
-            }
-          ],
-          "image-name": "Atmosphere.png",
-          "name": "Atmosphere"
-        },
-        {
-          "glass": false,
-          "hidden-specializations": [
-            {
-              "value": false
-            },
-            {
-              "appearance": "dark",
-              "value": true
-            },
-            {
-              "appearance": "tinted",
-              "value": true
-            }
-          ],
-          "image-name": "DayAtmosphere.png",
-          "name": "DayAtmosphere"
-        }
-      ],
-      "name": "Atmosphere",
-      "shadow": {
-        "kind": "none",
-        "opacity": 0.5
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0.5
-      }
-    },
-    {
+      "name": "Back",
       "layers": [
         {
           "glass": true,
+          "image-name": "BackDay.svg",
+          "name": "BackDay",
           "hidden-specializations": [
             {
-              "value": true
+              "value": false
             },
             {
               "appearance": "dark",
-              "value": false
+              "value": true
             },
             {
               "appearance": "tinted",
-              "value": false
+              "value": true
             }
-          ],
-          "image-name": "Earth.png",
-          "name": "Earth"
+          ]
         },
         {
           "glass": true,
+          "image-name": "BackNight.svg",
+          "name": "BackNight",
           "hidden-specializations": [
             {
-              "value": false
+              "value": true
             },
             {
               "appearance": "dark",
-              "value": true
+              "value": false
             },
             {
               "appearance": "tinted",
-              "value": true
+              "value": false
             }
-          ],
-          "image-name": "DayEarth.png",
-          "name": "DayEarth"
+          ]
         }
       ],
-      "name": "Earth",
       "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.5
+        "kind": "neutral",
+        "opacity": 0.35
       },
       "specular": true,
       "translucency": {
@@ -164,6 +245,7 @@
       }
     },
     {
+      "name": "Stars",
       "layers": [
         {
           "glass": false,
@@ -180,29 +262,10 @@
               "value": false
             }
           ],
-          "image-name": "StarField.png",
-          "name": "StarField"
-        },
-        {
-          "glass": false,
-          "hidden-specializations": [
-            {
-              "value": false
-            },
-            {
-              "appearance": "dark",
-              "value": true
-            },
-            {
-              "appearance": "tinted",
-              "value": true
-            }
-          ],
-          "image-name": "DaySky.png",
-          "name": "DaySky"
+          "image-name": "Stars.svg",
+          "name": "Stars"
         }
       ],
-      "name": "Sky",
       "shadow": {
         "kind": "none",
         "opacity": 0.5
