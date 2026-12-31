@@ -143,7 +143,7 @@ struct TileCell: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     if isRenaming {
-                        InlineRenameField(item: item, pane: pane, font: .system(size: 12.5, weight: .medium))
+                        InlineRenameField(item: item, pane: pane, font: .systemFont(ofSize: 12.5, weight: .medium))
                     } else {
                         Text(item.displayName)
                             .font(.system(size: 12.5, weight: .medium))
@@ -217,7 +217,7 @@ struct ThumbnailCell: View {
                         .fill(isSelected ? Color.primary.opacity(0.1) : (isHovering ? Color.primary.opacity(0.05) : .clear))
                 }
             if isRenaming {
-                InlineRenameField(item: item, pane: pane, font: .system(size: 11.5), alignment: .center)
+                InlineRenameField(item: item, pane: pane, font: .systemFont(ofSize: 11.5), alignment: .center)
                     .frame(maxWidth: side + 20)
             } else {
                 Text(item.displayName)

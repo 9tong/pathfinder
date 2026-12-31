@@ -141,7 +141,7 @@ struct NameCell: View {
                 .frame(width: 18, height: 18)
                 .opacity(item.isHidden ? 0.5 : 1)
             if isRenaming {
-                InlineRenameField(item: item, pane: pane, font: .body)
+                InlineRenameField(item: item, pane: pane, font: .preferredFont(forTextStyle: .body))
             } else {
                 Text(item.displayName)
                     .lineLimit(1)

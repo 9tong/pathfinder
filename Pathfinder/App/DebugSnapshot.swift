@@ -245,6 +245,41 @@ enum DebugSnapshot {
             }
         case "selectname":
             if let item = ws.activePane.items.first(where: { $0.name == arg }) { ws.activePane.selectAndReveal(item.url) }
+        case "rename": ws.activePane.beginRenameSelection()
+        case "editkey": // editkey=right*40：向正在编辑的文本框连按方向键等（left、right、home、end，可加 shift+ 或 cmd+）
+            let bits = arg.split(separator: "*").map(String.init)
+            let shift = bits[0].hasPrefix("shift+"), cmd = bits[0].hasPrefix("cmd+")
+            let codes: [String: (UInt16, Int)] = ["left": (123, NSLeftArrowFunctionKey), "right": (124, NSRightArrowFunctionKey),
+                                                  "home": (115, NSHomeFunctionKey), "end": (119, NSEndFunctionKey)]
+            if let (code, char) = codes[bits[0].split(separator: "+").last.map(String.init) ?? ""] {
+                let count = bits.count > 1 ? Int(bits[1]) ?? 1 : 1
+                Task { @MainActor in
+                    // 按键盘连发的节奏逐个按，每次都检查光标是否看得见
+                    var hidden: [Int] = []
+                    for _ in 0..<count {
+                        key(code, String(UnicodeScalar(UInt32(char))!), flags: shift ? [.function, .numericPad, .shift] : cmd ? [.function, .numericPad, .command] : [.function, .numericPad])
+                        try? await Task.sleep(for: .milliseconds(30))
+                        if let caret = caretState(), !caret.shown { hidden.append(caret.location) }
+                    }
+                    print("EDITKEY \(arg) hidden=\(hidden.count) at=\(hidden)")
+                }
+            }
+        case "editclick": // editclick=x,y：直接交给该点的视图处理一次点击（测试窗口不在前台时，系统会吞掉第一次点击）
+            let xy = arg.split(separator: ",").compactMap { Double($0) }
+            if xy.count == 2, let window = ws.mainWindow, let content = window.contentView {
+                let location = NSPoint(x: xy[0], y: content.bounds.height - xy[1])
+                func event(_ type: NSEvent.EventType) -> NSEvent? {
+                    NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                }
+                let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+                print("EDITCLICK hit=\(hit?.className ?? "-")")
+                if let up = event(.leftMouseUp), let down = event(.leftMouseDown) {
+                    NSApp.postEvent(up, atStart: false)
+                    hit?.mouseDown(with: down)
+                }
+            }
+        case "caret": printCaret() // 打印正在编辑的文本框里光标的位置，以及它是否看得见
         case "float": // 测量时把窗口浮在最上层，避免被遮挡时系统节流渲染
             ws.mainWindow?.level = .floating
             ws.mainWindow?.orderFrontRegardless()
@@ -470,10 +505,32 @@ enum DebugSnapshot {
         }
     }
 
-    private static func key(_ code: UInt16, _ chars: String) {
+    /// 正在编辑的文本框里光标的位置（选中一段时取刚移动的那一端），以及它是否看得见
+    private static func caretState() -> (location: Int, x: CGFloat, visible: NSRect, shown: Bool)? {
+        guard let editor = WorkspaceState.shared.mainWindow?.firstResponder as? NSTextView else { return nil }
+        let selection = editor.selectedRange()
+        let location = selection.location == lastSelection.location ? NSMaxRange(selection) : selection.location
+        lastSelection = selection
+        // 按文字宽度算：光标在看不见的地方时 firstRect 不可用
+        let before = editor.attributedString().attributedSubstring(from: NSRange(location: 0, length: location)).size().width
+        let total = editor.attributedString().size().width
+        let slack = editor.alignment == .center ? max(0, (editor.bounds.width - total) / 2) : 0
+        let x = editor.convert(NSPoint(x: slack + (editor.textContainer?.lineFragmentPadding ?? 0) + before, y: 0), to: nil).x
+        let visible = editor.convert(editor.visibleRect, to: nil)
+        return (location, x, visible, x >= visible.minX - 1 && x <= visible.maxX + 2)
+    }
+
+    private static var lastSelection = NSRange()
+
+    private static func printCaret() {
+        guard let caret = caretState(), let editor = WorkspaceState.shared.mainWindow?.firstResponder as? NSTextView else { print("CARET no editor"); return }
+        print("CARET at=\(caret.location) sel=\(editor.selectedRange()) x=\(Int(caret.x)) visible=\(Int(caret.visible.minX))...\(Int(caret.visible.maxX)) shown=\(caret.shown) clip=\(editor.superview?.bounds ?? .zero)")
+    }
+
+    private static func key(_ code: UInt16, _ chars: String, flags: NSEvent.ModifierFlags = []) {
         guard let window = WorkspaceState.shared.mainWindow else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                         windowNumber: window.windowNumber, context: nil, characters: chars,
                                         charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
                 NSApp.postEvent(e, atStart: false)
